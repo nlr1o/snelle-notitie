@@ -1,7 +1,7 @@
 {
   "name": "Snelle notitie",
   "short_name": "Notitie",
-  "description": "Spreek of typ een notitie en stuur hem naar je privé- of werk-vault.",
+  "description": "Typ of dicteer een notitie, of werk je lijstjes bij in je eigen vault.",
   "lang": "nl",
   "start_url": "./",
   "scope": "./",
@@ -10,22 +10,61 @@
   "background_color": "#14161a",
   "theme_color": "#14161a",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "shortcuts": [
     {
       "name": "Notitie privé",
       "short_name": "Privé",
       "url": "./?dest=prive",
-      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
       "name": "Notitie werk",
       "short_name": "Werk",
       "url": "./?dest=werk",
-      "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Lijstjes",
+      "short_name": "Lijstjes",
+      "url": "./?view=lijstjes",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

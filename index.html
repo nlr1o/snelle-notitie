@@ -2,7 +2,7 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#14161a">
 <title>Snelle notitie</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -11,14 +11,17 @@
   :root {
     --bg: #14161a; --panel: #1e2127; --line: #2f343d; --text: #eceef2; --muted: #9aa1ad;
     --green: #3fb27f; --green-text: #06150e; --blue: #5b9dff; --blue-text: #04122b;
+    --amber: #e8b04a; --amber-text: #1f1500;
     --accent: var(--green); --accent-text: var(--green-text); --danger: #e5484d;
   }
   @media (prefers-color-scheme: light) {
     :root { --bg: #f5f6f8; --panel: #ffffff; --line: #d9dde3; --text: #16181d; --muted: #5d6470;
-            --green: #1f8f5f; --green-text: #ffffff; --blue: #2463d6; --blue-text: #ffffff; }
+            --green: #1f8f5f; --green-text: #ffffff; --blue: #2463d6; --blue-text: #ffffff;
+            --amber: #8a5a00; --amber-text: #ffffff; --danger: #c4252b; }
   }
-  /* Groen hoort bij Privé, blauw bij Werk: in de app en in de tabs van Instellingen. */
+  /* Groen hoort bij Privé, blauw bij Werk: in de app en in de tabs van Instellingen. Geel is Lijstjes. */
   body[data-dest="werk"], dialog[data-tab="werk"] { --accent: var(--blue); --accent-text: var(--blue-text); }
+  body[data-view="lijstjes"] { --accent: var(--amber); --accent-text: var(--amber-text); }
   dialog[data-tab="prive"] { --accent: var(--green); --accent-text: var(--green-text); }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -49,7 +52,10 @@
   /* ---------- app ---------- */
   #app { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   header { display: flex; align-items: center; justify-content: space-between; }
-  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  .nav { display: flex; gap: 20px; }
+  .nav button { padding: 9px 0 7px; font-size: 18px; font-weight: 600; color: var(--muted); border-bottom: 3px solid transparent; }
+  .nav button[aria-current] { color: var(--text); border-bottom-color: var(--accent); }
+  .view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   .icon-btn { width: 44px; height: 44px; border-radius: 12px; font-size: 20px; color: var(--muted); }
   .icon-btn:active { background: var(--panel); }
 
@@ -64,15 +70,8 @@
   textarea { flex: 1; width: 100%; resize: none; border: 0; outline: 0; background: transparent;
              color: var(--text); font: inherit; font-size: 17px; padding: 14px; }
   textarea::placeholder { color: var(--muted); }
-  #interim { min-height: 0; padding: 0 14px; color: var(--muted); font-style: italic; font-size: 15px; }
-  #interim:not(:empty) { padding-bottom: 10px; }
 
-  .actions { display: grid; grid-template-columns: 64px 1fr; gap: 10px; }
-  #mic { height: 64px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); font-size: 26px; }
-  #mic[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); color: #fff;
-                               animation: pulse 1.4s ease-in-out infinite; }
-  @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(229, 72, 77, .18); } }
-  #send { height: 64px; border-radius: 16px; background: var(--accent); color: var(--accent-text);
+  #send { flex: none; height: 64px; border-radius: 16px; background: var(--accent); color: var(--accent-text);
           font-weight: 700; font-size: 17px; }
   #send:disabled { opacity: .5; }
 
@@ -101,7 +100,7 @@
   .dlg-head h2 { margin: 0; }
   .tabs { background: var(--bg); }
   /* Vaste hoogte: wisselen van tab verschuift de knoppen eronder niet. */
-  .panel { min-height: 318px; padding-top: 6px; }
+  .panel { min-height: 412px; padding-top: 6px; }
   .panel .intro { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
   .general { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 2px; }
   .done { width: 100%; margin-top: 16px; padding: 14px; border-radius: 12px; font-weight: 700;
@@ -120,7 +119,7 @@
   .pathrow { display: flex; gap: 8px; align-items: stretch; }
   #vaultPathView, .box { flex: 1; min-width: 0; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line);
                    background: var(--bg); overflow-wrap: anywhere; font-size: 14px; }
-  #browse { padding: 0 14px; border-radius: 10px; border: 1px solid var(--accent); color: var(--accent);
+  .browse { padding: 0 14px; border-radius: 10px; border: 1px solid var(--accent); color: var(--accent);
             font-weight: 600; white-space: nowrap; }
   #accountName { color: var(--text); overflow-wrap: anywhere; }
 
@@ -132,6 +131,107 @@
   #folderList button:last-child { border-bottom: 0; }
   #folderList button:active { background: var(--panel); }
   #folderList .empty { padding: 16px 12px; color: var(--muted); font-size: 14px; }
+  #newFolder { display: flex; gap: 8px; margin-top: 10px; }
+  #newFolder button { padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); font-weight: 600; white-space: nowrap; }
+
+  /* ---------- lijstjes ---------- */
+  svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
+        stroke-linejoin: round; display: block; flex: none; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #viewLists { position: relative; gap: 6px; }
+  .listbar { display: flex; align-items: center; gap: 2px; }
+  .listbar .icon-btn { display: grid; place-items: center; flex: none; }
+  .listbar .icon-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+  #listPick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left; padding: 6px 0;
+              font-size: 26px; font-weight: 700; line-height: 1.15; }
+  #listTitle { overflow-wrap: anywhere; }
+  #listPick svg { transition: transform .15s; }
+  #listPick[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .liststate { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 14px; color: var(--muted); min-height: 21px; }
+  #syncState.err { color: var(--danger); }
+  #listDrop { position: absolute; z-index: 5; top: 52px; left: 0; right: 0; max-height: 65%; overflow-y: auto; padding: 6px;
+              background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 14px 40px rgba(0, 0, 0, .4); }
+  #listDrop button { display: flex; width: 100%; align-items: center; gap: 12px; text-align: left; padding: 12px; border-radius: 10px; }
+  #listDrop button:hover { background: var(--bg); }
+  #listDrop button[aria-current] { background: var(--accent); color: var(--accent-text); font-weight: 700; }
+  #listDrop span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #listDrop b { font-weight: 500; opacity: .75; }
+  #listNew { color: var(--accent); font-weight: 700; }
+  #listMenu:not(:empty) + #listNew { border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; margin-top: 6px; }
+
+  #listScroll { flex: 1; min-height: 0; overflow: hidden auto; margin: 0 -12px; padding: 0 12px; }
+  #rows { list-style: none; margin: 0; padding: 0; }
+  #rows li, .drag { display: flex; align-items: flex-start; border-bottom: 1px solid var(--line); background: var(--bg); transition: opacity .3s .1s; }
+  .tickbox { width: 44px; min-height: 54px; flex: none; display: grid; place-items: center; padding: 0; margin-left: -7px; }
+  .tickbox i { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--muted); display: grid; place-items: center;
+               font-style: normal; font-weight: 700; font-size: 13px; }
+  .tickbox svg { display: none; width: 17px; height: 17px; stroke-width: 3.5; }
+  .tickbox:hover i { border-color: var(--accent); }
+  #rows .go { opacity: .4; }
+  .go .tickbox i { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-size: 0; animation: pop .3s; }
+  .go .tickbox svg { display: block; }
+  .go .t { text-decoration: line-through; }
+  @keyframes pop { 50% { transform: scale(1.25); } }
+  .taskbody { flex: 1; min-width: 0; text-align: left; padding: 15px 6px; min-height: 54px; }
+  .t { display: block; font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
+  .d { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted);
+       font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
+  .p { display: inline-block; margin-top: 5px; border: 1px solid var(--accent); color: var(--accent); border-radius: 7px;
+       padding: 0 8px; font-size: 13px; font-weight: 600; }
+  .p.late { border-color: var(--danger); color: var(--danger); }
+  .grip { width: 44px; min-height: 54px; display: grid; place-items: center; padding: 0; color: var(--muted); cursor: grab;
+          touch-action: none; flex: none; margin-right: -10px; }
+  .ghost { opacity: .35 !important; }
+  .drag { box-shadow: 0 8px 26px rgba(0, 0, 0, .35); border-radius: 12px; }
+  #listEmpty { text-align: center; color: var(--muted); padding: 48px 12px; }
+  #listEmpty strong { display: block; color: var(--text); font-size: 20px; margin-bottom: 4px; }
+  #emptyAction { margin-top: 18px; padding: 13px 22px; border-radius: 12px; font-weight: 700; background: var(--accent); color: var(--accent-text); }
+
+  #listAdd { display: flex; gap: 8px; padding-top: 6px; }
+  #listAdd input { background: var(--panel); min-width: 0; height: 52px; border-radius: 14px; font-size: 16px; }
+  #listAdd button { width: 52px; height: 52px; flex: none; padding: 0; display: grid; place-items: center; border-radius: 14px;
+                    background: var(--panel); border: 1px solid var(--line); }
+  #listAdd .primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+
+  #archiveView table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
+  #archiveView th { text-align: left; font-size: 13px; color: var(--muted); padding: 8px 4px; border-bottom: 1px solid var(--line); }
+  #archiveView th:nth-child(2) { width: 24%; }
+  #archiveView th:nth-child(n+3) { width: 74px; }
+  #archiveView td { height: 46px; padding: 0 4px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #archiveView td button { width: 100%; min-height: 40px; padding: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  #archiveRows tr { cursor: pointer; }
+  #archiveRows tr:hover { background: var(--panel); }
+  #archiveInfo { font-size: 13px; color: var(--muted); margin: 8px 0; }
+  .wide { width: 100%; margin-top: 12px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); font-weight: 600; }
+
+  dialog textarea { min-height: 96px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 16px;
+                    padding: 11px 12px; resize: vertical; display: block; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .box2 { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-top: 14px; }
+  .box2 .label, .box2 label { margin-top: 0; }
+  .box2 .row { margin-top: 10px; }
+  #planPrive { background: var(--green); border-color: var(--green); color: var(--green-text); }
+  #planWerk { background: var(--blue); border-color: var(--blue); color: var(--blue-text); }
+  .row .bad, .bad { color: var(--danger); border-color: var(--danger); }
+  .kind { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+  .kind label { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px; font-size: 15px; color: var(--text);
+                border: 1px solid var(--line); border-radius: 10px; }
+  .kind label:has(:checked) { border-color: var(--accent); }
+  .kind input { width: 20px; height: 20px; flex: none; padding: 0; accent-color: var(--accent); }
+  .problem { color: var(--danger); font-size: 14px; min-height: 21px; margin-top: 8px; }
+  #bulkPreview { margin: 0; padding-left: 26px; max-height: 170px; overflow-y: auto; overflow-wrap: anywhere; }
+  #archDialog dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 12px 0 0; }
+  #archDialog dt { color: var(--muted); }
+  #archDialog dd { margin: 0; overflow-wrap: anywhere; }
+  #archNote { white-space: pre-line; overflow-wrap: anywhere; margin: 0; }
+  #archTitle { overflow-wrap: anywhere; }
+
+  #toast { position: fixed; z-index: 9; left: 16px; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); max-width: 520px;
+           margin: 0 auto; display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 6px 8px 6px 16px;
+           background: #2b303a; color: #fff; border: 1px solid #4a515f; border-radius: 14px; box-shadow: 0 8px 26px rgba(0, 0, 0, .4); }
+  #toastText { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #toastUndo { color: #ffd479; font-weight: 700; padding: 10px; white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body data-dest="prive">
@@ -140,7 +240,7 @@
   <section id="gate" hidden>
     <img src="icon-192.png" alt="">
     <h1>Snelle notitie</h1>
-    <p>Spreek of typ een notitie en stuur hem naar je privé- of werk-vault.</p>
+    <p>Typ of dicteer een notitie, of werk je lijstjes bij in je eigen vault.</p>
     <button id="gateLogin">
       <svg width="20" height="20" viewBox="0 0 21 21" aria-hidden="true">
         <rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/>
@@ -150,16 +250,20 @@
     </button>
     <p class="only">Alleen met een <strong>persoonlijk</strong> Microsoft-account, zoals Outlook, Hotmail of Live. Een account van werk of school werkt niet.</p>
     <div id="gateMsg" role="alert"></div>
-    <p class="fine">De app gebruikt je account alleen om notities in je eigen OneDrive te zetten en vanaf je eigen adres te mailen. Er wordt niets op een server bewaard.</p>
+    <p class="fine">De app gebruikt je account alleen om notities en lijstjes in je eigen OneDrive te zetten en vanaf je eigen adres te mailen. Er wordt niets op een server bewaard.</p>
   </section>
 
   <!-- De app zelf: zichtbaar na het inloggen -->
   <main id="app" hidden>
     <header>
-      <h1>Snelle notitie</h1>
+      <nav class="nav" aria-label="Scherm">
+        <button id="navNote">Notitie</button>
+        <button id="navLists">Lijstjes</button>
+      </nav>
       <button class="icon-btn" id="openSettings" aria-label="Instellingen">⚙</button>
     </header>
 
+    <section id="viewNote" class="view" aria-label="Notitie">
     <div class="seg" role="group" aria-label="Bestemming">
       <button id="destPrive" aria-pressed="true">Privé</button>
       <button id="destWerk" aria-pressed="false">Werk</button>
@@ -169,16 +273,44 @@
            autocomplete="off" autocapitalize="sentences" maxlength="80" enterkeyhint="done">
 
     <div class="editor">
-      <textarea id="text" placeholder="Typ of spreek je notitie in…" autocapitalize="sentences"></textarea>
-      <div id="interim" aria-live="polite"></div>
+      <textarea id="text" placeholder="Typ of dicteer je notitie…" autocapitalize="sentences"></textarea>
     </div>
 
     <div id="status" role="status"></div>
 
-    <div class="actions">
-      <button id="mic" aria-pressed="false" aria-label="Spraak opnemen">🎤</button>
-      <button id="send">Verzend naar Privé</button>
-    </div>
+    <button id="send">Verzend naar Privé</button>
+    </section>
+
+    <section id="viewLists" class="view" aria-label="Lijstjes" hidden>
+      <div class="listbar">
+        <button id="listPick" aria-expanded="false" aria-controls="listDrop"><span id="listTitle">Lijstjes</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <button class="icon-btn" id="listEdit" aria-label="Lijst aanpassen" title="Lijst aanpassen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></button>
+        <button class="icon-btn" id="listArchive" aria-label="Archief" title="Archief" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v5H3zM5 9v11h14V9M10 13h4"/></svg></button>
+      </div>
+      <div class="liststate"><span id="listCount"></span><span id="syncState" role="status"></span></div>
+      <div id="listDrop" hidden>
+        <div id="listMenu"></div>
+        <button id="listNew">＋ Nieuwe lijst</button>
+      </div>
+      <div id="listScroll">
+        <ul id="rows"></ul>
+        <div id="archiveView" hidden>
+          <input id="archiveSearch" type="search" placeholder="Zoek in het archief" aria-label="Zoek in het archief">
+          <p id="archiveInfo"></p>
+          <table id="archiveTable" hidden>
+            <thead><tr><th scope="col">Taak</th><th scope="col">Lijst</th><th scope="col">Gemaakt</th><th scope="col">Afgevinkt</th></tr></thead>
+            <tbody id="archiveRows"></tbody>
+          </table>
+          <button id="archiveMore" class="wide" hidden>Meer tonen</button>
+        </div>
+        <div id="listEmpty" hidden><strong id="emptyTitle"></strong><span id="emptyText"></span><br><button id="emptyAction"></button></div>
+      </div>
+      <form id="listAdd" hidden>
+        <button type="button" id="toBulk" aria-label="Meerdere taken tegelijk" title="Meerdere taken tegelijk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h9M18 11v8M14 15h8"/></svg></button>
+        <input id="newTask" placeholder="Taak toevoegen" aria-label="Taak toevoegen" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" maxlength="500">
+        <button class="primary" aria-label="Toevoegen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      </form>
+    </section>
   </main>
 
   <dialog id="settings" data-tab="prive">
@@ -193,13 +325,23 @@
     </div>
 
     <div class="panel" id="panelPrive" role="tabpanel" aria-labelledby="tabPrive">
-      <p class="intro">Privé-notities komen als bestand in een map van je OneDrive.</p>
-      <div class="label">Map</div>
+      <p class="intro">Privé-notities en lijstjes komen als bestanden in je eigen OneDrive.</p>
+      <div class="label">Map voor je notities</div>
       <div class="pathrow">
         <div id="vaultPathView"></div>
-        <button id="browse">Map kiezen</button>
+        <button id="browse" class="browse">Map kiezen</button>
       </div>
       <div class="hint">Kies de Inbox-map van je Obsidian-vault.</div>
+      <div class="label">Map voor je lijstjes</div>
+      <div class="pathrow">
+        <div id="listsPathView" class="box"></div>
+        <button id="browseLists" class="browse">Map kiezen</button>
+      </div>
+      <div class="hint">Neem een aparte map, bijvoorbeeld Lijstjes. Elk bestand in die map is een lijstje.</div>
+      <label class="check">
+        <input type="checkbox" id="sound">
+        <span>Geluid bij afvinken</span>
+      </label>
     </div>
 
     <div class="panel" id="panelWerk" role="tabpanel" aria-labelledby="tabWerk" hidden>
@@ -231,17 +373,79 @@
   </dialog>
 
   <dialog id="picker">
-    <h2>Kies de map voor je notities</h2>
+    <h2 id="pickTitle">Kies de map voor je notities</h2>
     <div id="crumbs"></div>
     <div id="folderList"></div>
+    <form id="newFolder">
+      <input id="newFolderName" placeholder="Nieuwe map" aria-label="Naam van een nieuwe map" autocomplete="off" maxlength="80">
+      <button id="newFolderAdd">Map maken</button>
+    </form>
     <div class="row">
       <button id="pickCancel">Annuleren</button>
       <button id="pickChoose" class="primary">Kies deze map</button>
     </div>
   </dialog>
 
-  <script src="config.js?v=20"></script>
+  <dialog id="taskDialog" aria-labelledby="taskHead"><form id="taskForm">
+    <div class="dlg-head"><h2 id="taskHead">Taak</h2><button type="button" class="icon-btn" data-close aria-label="Sluiten">✕</button></div>
+    <label for="taskTitle">Taak</label>
+    <input id="taskTitle" required maxlength="500" autocomplete="off">
+    <label for="taskNote">Omschrijving</label>
+    <textarea id="taskNote" maxlength="20000"></textarea>
+    <label for="taskList">Lijst</label>
+    <select id="taskList"></select>
+    <div class="two">
+      <div><label for="taskDate">Datum</label><input id="taskDate" type="date"></div>
+      <div><label for="taskTime">Tijd</label><input id="taskTime" type="time"></div>
+    </div>
+    <div class="box2" id="planBox" hidden>
+      <div id="durationRow"><label for="taskDuration">Duur van de afspraak</label>
+        <select id="taskDuration"><option value="15">15 minuten</option><option value="30">30 minuten</option><option value="60">1 uur</option><option value="90">1,5 uur</option><option value="120">2 uur</option><option value="240">4 uur</option></select></div>
+      <div class="label" style="margin-top:10px">Zet in agenda</div>
+      <div class="row" style="margin-top:0">
+        <button type="button" id="planPrive">Privé</button>
+        <button type="button" id="planWerk">Werk</button>
+      </div>
+      <div class="hint" id="planHint"></div>
+    </div>
+    <div class="row"><button type="button" id="taskDelete" class="bad">Verwijderen</button><button class="primary">Opslaan</button></div>
+  </form></dialog>
+
+  <dialog id="listDialog" aria-labelledby="listDialogTitle"><form id="listForm">
+    <div class="dlg-head"><h2 id="listDialogTitle"></h2><button type="button" class="icon-btn" data-close aria-label="Sluiten">✕</button></div>
+    <label for="listName">Naam</label>
+    <input id="listName" maxlength="80" autocomplete="off" autocapitalize="sentences">
+    <div class="kind" role="radiogroup" aria-label="Soort lijst">
+      <label><input type="radio" name="kind" id="kindPlain" checked><span>Zonder nummers</span></label>
+      <label><input type="radio" name="kind" id="kindOrdered"><span>Met nummers</span></label>
+    </div>
+    <div class="problem" id="listError" role="alert"></div>
+    <div class="box2" id="listSure" style="margin-top:0" hidden><div class="hint" id="listSureText"></div><button type="button" id="listDeleteYes" class="wide bad">Ja, verwijder de lijst</button></div>
+    <div class="row"><button type="button" id="listDelete" class="bad">Verwijderen</button><button id="listSave" class="primary">Opslaan</button></div>
+  </form></dialog>
+
+  <dialog id="archDialog" aria-labelledby="archTitle">
+    <div class="dlg-head"><h2 id="archTitle"></h2><button type="button" class="icon-btn" data-close aria-label="Sluiten">✕</button></div>
+    <p id="archNote"></p>
+    <dl><dt>Lijst</dt><dd id="archList"></dd><dt>Gemaakt</dt><dd id="archMade"></dd><dt>Afgevinkt</dt><dd id="archDone"></dd></dl>
+    <div class="row"><button id="archDelete" class="bad">Verwijderen</button><button id="archBack" class="primary">Terugzetten</button></div>
+  </dialog>
+
+  <dialog id="bulkDialog" aria-labelledby="bulkTitle"><form id="bulkForm">
+    <div class="dlg-head"><h2 id="bulkTitle">Meerdere taken</h2><button type="button" class="icon-btn" data-close aria-label="Sluiten">✕</button></div>
+    <textarea id="bulkText" rows="5" aria-label="Taken" placeholder="Bijvoorbeeld: melk, eieren en brood"></textarea>
+    <label class="check"><input type="checkbox" id="bulkSplit" checked><span>Splitsen bij komma’s en “en”</span></label>
+    <ol id="bulkPreview"></ol>
+    <div class="row"><button id="bulkAdd" class="primary" disabled>Toevoegen</button></div>
+  </form></dialog>
+
+  <div id="toast" role="status" hidden><span id="toastText"></span><button id="toastUndo" hidden>Ongedaan maken</button></div>
+
+  <script src="config.js?v=21"></script>
   <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.39.0/lib/msal-browser.min.js"></script>
-  <script src="app.js?v=20"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" integrity="sha384-HZZ/fukV+9G8gwTNjN7zQDG0Sp7MsZy5DDN6VfY3Be7V9dvQpEpR2jF2HlyFUUjU" crossorigin="anonymous"></script>
+  <script src="lijst-md.js?v=21"></script>
+  <script src="lijstjes.js?v=21"></script>
+  <script src="app.js?v=21"></script>
 </body>
 </html>

@@ -2,6 +2,7 @@
   'use strict';
 
   const cfg = window.APP_CONFIG || {};
+  const Lijstjes = window.Lijstjes;
   const $ = (id) => document.getElementById(id);
   const SCOPES = ['Files.ReadWrite', 'Mail.Send'];
   const GRAPH = 'https://graph.microsoft.com/v1.0';
@@ -21,7 +22,8 @@
   };
 
   // Map, werkadres en label horen bij het ingelogde account; elke gebruiker heeft zijn eigen instellingen.
-  const settings = { vaultId: '', vaultPath: '', workEmail: '', tag: 'brain', dateInSubject: false, lang: 'nl-NL' };
+  const settings = { vaultId: '', vaultPath: '', workEmail: '', tag: 'brain', dateInSubject: false,
+    listsId: '', listsPath: '', sound: true };
   const userKey = (key) => key + '.' + (account ? account.homeAccountId : 'anon');
   function loadUserSettings() {
     settings.vaultId = store.get(userKey('vaultId'), '');       // id van de gekozen OneDrive-map
@@ -29,10 +31,13 @@
     settings.workEmail = store.get(userKey('workEmail'), '');
     settings.tag = store.get(userKey('tag'), 'brain');          // label vooraan in het mailonderwerp
     settings.dateInSubject = store.get(userKey('dateInSubject'), '') === '1';
+    settings.listsId = store.get(userKey('listsId'), '');       // map met de lijstjes
+    settings.listsPath = store.get(userKey('listsPath'), '');
+    settings.sound = store.get(userKey('sound'), '1') === '1';  // ping bij afvinken
   }
 
   // ---------- status ----------
-  // Succesmeldingen verdwijnen na 4 seconden; foutmeldingen en meldingen als "Luistert…" blijven staan.
+  // Succesmeldingen verdwijnen na 4 seconden; foutmeldingen blijven staan.
   let statusTimer = null;
   function status(message, kind) {
     const el = $('status');
@@ -53,6 +58,21 @@
     store.set('dest', dest);
   }
 
+  // ---------- schermen: Notitie en Lijstjes ----------
+  // Op een telefoon of tablet begint de app met Notitie, op een computer met Lijstjes.
+  const isMobile = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
+  function setView(value) {
+    const view = value === 'lijstjes' ? 'lijstjes' : 'notitie';
+    document.body.dataset.view = view;
+    $('viewNote').hidden = view !== 'notitie';
+    $('viewLists').hidden = view !== 'lijstjes';
+    for (const [id, name] of [['navNote', 'notitie'], ['navLists', 'lijstjes']]) {
+      if (name === view) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
+    }
+    session.set('view', view); // na een ronde langs Microsoft kom je op hetzelfde scherm terug
+    if (view === 'lijstjes') Lijstjes.show();
+  }
+
   // ---------- inloggen bij Microsoft ----------
   const redirectUri = location.origin + location.pathname.replace(/[^/]*$/, '');
   let msalApp = null;
@@ -68,7 +88,7 @@
   // Uitloggen uit de app, zodat je met een ander account kunt inloggen.
   // Je blijft wel aangemeld bij Microsoft zelf in de browser.
   async function logout() {
-    stopListening();
+    Lijstjes.stop();
     try { await msalApp.logoutRedirect({ account, onRedirectNavigate: () => false }); } catch { /* cache al leeg */ }
     account = null;
     msalApp.setActiveAccount(null);
@@ -103,18 +123,27 @@
     if (typeof msalApp.initialize === 'function') await msalApp.initialize();
 
     let cameFromLogin = false;
+    let loginError = '';
     try {
       const result = await msalApp.handleRedirectPromise();
       cameFromLogin = !!result;
       account = (result && result.account) || msalApp.getActiveAccount() || msalApp.getAllAccounts()[0] || null;
     } catch (e) {
-      gateMessage('Inloggen is niet gelukt: ' + (e.errorMessage || e.message));
+      loginError = e.errorMessage || e.message;
+      gateMessage('Inloggen is niet gelukt: ' + loginError);
       account = msalApp.getAllAccounts()[0] || null;
     }
     if (account) msalApp.setActiveAccount(account);
     loadUserSettings();
     renderAuth();
     if (!account) return;
+    Lijstjes.start();
+
+    // Was je op weg om een afspraak in je agenda te zetten? Dan maken we die nu af.
+    const pendingEvent = store.get('pendingEvent', '');
+    store.set('pendingEvent', '');
+    if (pendingEvent && cameFromLogin) Lijstjes.resumeEvent(JSON.parse(pendingEvent));
+    else if (pendingEvent && loginError) Lijstjes.toast('Zonder toestemming kan de app geen afspraak in je agenda zetten.');
 
     if (cameFromLogin) {
       session.remove('reauth');
@@ -168,9 +197,35 @@
     }
   }
 
+  // Voor werk op de achtergrond: nooit ongevraagd naar de inlogpagina.
+  async function silentToken() {
+    try {
+      return (await msalApp.acquireTokenSilent({ scopes: SCOPES, account })).accessToken;
+    } catch (e) {
+      if (!isNetworkError(e)) e.interaction = true;
+      throw e;
+    }
+  }
+
+  // Toegang tot je agenda vraagt de app pas als je hem voor het eerst gebruikt. Dat gaat via een pagina
+  // van Microsoft; de afspraak wordt bewaard en daarna alsnog gemaakt.
+  async function calendarToken(event) {
+    const scopes = ['Calendars.ReadWrite'];
+    try {
+      return (await msalApp.acquireTokenSilent({ scopes, account })).accessToken;
+    } catch (e) {
+      if (!isNetworkError(e)) {
+        saveDraft();
+        store.set('pendingEvent', JSON.stringify(event));
+        await msalApp.acquireTokenRedirect({ scopes, account });
+      }
+      throw e;
+    }
+  }
+
   // ---------- Microsoft Graph ----------
-  async function graph(method, path, token, body, contentType) {
-    const headers = { Authorization: 'Bearer ' + token };
+  async function graph(method, path, token, body, contentType, extraHeaders) {
+    const headers = Object.assign({ Authorization: 'Bearer ' + token }, extraHeaders);
     if (contentType) headers['Content-Type'] = contentType;
     const response = await fetch(path.startsWith('http') ? path : GRAPH + path, { method, headers, body });
     if (!response.ok) {
@@ -244,23 +299,11 @@
   let sending = false;
   async function send() {
     if (sending || !account) return;
-    if (listening) {
-      // Verzenden tijdens het opnemen: eerst de opname stoppen en wachten tot de laatste woorden
-      // als tekst zijn binnengekomen, daarna pas versturen.
-      sending = true;
-      $('send').disabled = true;
-      const finished = finishListening();
-      status('Spraak afronden…');
-      await finished;
-      sending = false;
-      $('send').disabled = false;
-      status('');
-    }
     const text = $('text').value.trim();
     if (!text) { status('Er staat nog geen tekst.', 'err'); return; }
     if (dest === 'prive' && !settings.vaultId) {
       status('Kies eerst de map waar je privé-notities heen moeten.');
-      openPicker();
+      openPicker('notes');
       return;
     }
     if (dest === 'werk' && !settings.workEmail) {
@@ -295,100 +338,14 @@
     store.set('draftTitle', $('title').value);
   }
 
-  // ---------- spraak naar tekst ----------
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let recognition = null;
-  let listening = false;
-  let recognizing = false; // de herkenner draait op dit moment echt
-  let lastInterim = '';    // gesproken tekst die nog niet definitief is binnengekomen
-
-  function appendSpoken(fragment) {
-    fragment = fragment.trim();
-    if (!fragment) return;
-    const area = $('text');
-    const current = area.value;
-    if (!current.trim() || /[.!?]\s*$/.test(current)) fragment = fragment[0].toUpperCase() + fragment.slice(1);
-    area.value = current + (current && !/\s$/.test(current) ? ' ' : '') + fragment;
-    area.scrollTop = area.scrollHeight;
-    saveDraft();
-  }
-
-  function startRecognition() {
-    recognition = new SR();
-    recognition.lang = settings.lang;
-    recognition.continuous = false; // op Android betrouwbaarder; we starten zelf opnieuw na elke zin
-    recognition.interimResults = true;
-    recognition.onresult = (event) => {
-      let interim = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        if (result.isFinal) appendSpoken(result[0].transcript);
-        else interim += result[0].transcript;
-      }
-      $('interim').textContent = interim;
-      lastInterim = interim;
-    };
-    recognition.onerror = (event) => {
-      if (event.error === 'no-speech' || event.error === 'aborted') return;
-      listening = false;
-      const messages = {
-        'not-allowed': 'Geen toegang tot de microfoon. Sta die toe in de site-instellingen van Chrome.',
-        'service-not-allowed': 'Spraakherkenning is op dit toestel niet beschikbaar.',
-        'network': 'Spraakherkenning heeft een internetverbinding nodig.'
-      };
-      status(messages[event.error] || 'Spraakherkenning gestopt: ' + event.error, 'err');
-    };
-    recognition.onend = () => {
-      recognizing = false;
-      // Kwam het laatste stukje nooit definitief binnen, bewaar dan wat er al herkend was.
-      if (lastInterim) { appendSpoken(lastInterim); lastInterim = ''; }
-      $('interim').textContent = '';
-      if (listening) setTimeout(() => { if (listening) startRecognition(); }, 150);
-      else renderMic();
-    };
-    try { recognition.start(); recognizing = true; } catch { /* al gestart */ }
-  }
-
-  // Stopt de opname en wacht tot de herkenner klaar is, zodat alle gesproken tekst in het veld staat.
-  function finishListening() {
-    if (!listening) return Promise.resolve();
-    const current = recognition;
-    const wasRecognizing = recognizing;
-    return new Promise((resolve) => {
-      if (!wasRecognizing) { stopListening(); resolve(); return; }
-      const timer = setTimeout(resolve, 3000);
-      current.addEventListener('end', () => { clearTimeout(timer); resolve(); }, { once: true });
-      stopListening();
-    });
-  }
-
-  function renderMic() {
-    $('mic').setAttribute('aria-pressed', String(listening));
-    $('mic').textContent = listening ? '■' : '🎤';
-  }
-
-  function startListening() {
-    if (!SR) { status('Deze browser ondersteunt geen spraakherkenning. Gebruik Chrome.', 'err'); return; }
-    listening = true;
-    status('Luistert…');
-    renderMic();
-    startRecognition();
-  }
-
-  function stopListening() {
-    if (!listening) return;
-    listening = false;
-    try { recognition.stop(); } catch { /* al gestopt */ }
-    status('');
-    renderMic();
-  }
-
   // ---------- mapkiezer (bladert door je OneDrive) ----------
   let pickStack = []; // [{ id, name }] vanaf de hoofdmap
   let pickLoad = 0;
+  let pickFor = 'notes'; // 'notes' of 'lists'
 
   function renderVaultPath() {
     $('vaultPathView').textContent = settings.vaultPath || 'Nog geen map gekozen';
+    $('listsPathView').textContent = settings.listsPath || 'Nog geen map gekozen';
   }
 
   async function loadFolder() {
@@ -439,22 +396,55 @@
     }
   }
 
-  function openPicker() {
+  function openPicker(target) {
+    pickFor = target === 'lists' ? 'lists' : 'notes';
+    if (pickFor === 'lists' && Lijstjes.pending()) {
+      if ($('settings').open) $('settings').close();
+      Lijstjes.toast('Er worden nog wijzigingen opgeslagen. Probeer het zo opnieuw.');
+      return;
+    }
     pickStack = [];
+    $('pickTitle').textContent = pickFor === 'lists' ? 'Kies de map voor je lijstjes' : 'Kies de map voor je notities';
+    $('newFolderName').value = '';
     $('picker').showModal();
     loadFolder();
+  }
+
+  // Maakt een map in de map die open staat, en opent hem.
+  async function createFolder(event) {
+    event.preventDefault();
+    const name = cleanTitle($('newFolderName').value, 80);
+    if (!name) return;
+    const parent = pickStack[pickStack.length - 1];
+    $('newFolderAdd').disabled = true;
+    try {
+      const token = await getToken(false);
+      const made = await graph('POST', (parent ? '/me/drive/items/' + encodeURIComponent(parent.id) : '/me/drive/root') + '/children',
+        token, JSON.stringify({ name, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }), 'application/json');
+      $('newFolderName').value = '';
+      pickStack.push({ id: made.id, name: made.name });
+      loadFolder();
+    } catch (e) {
+      $('crumbs').textContent = e.status === 409 ? 'Er is hier al een map met deze naam.'
+        : isNetworkError(e) ? 'Geen verbinding met OneDrive.' : 'Map maken is niet gelukt: ' + (e.errorMessage || e.message);
+    } finally {
+      $('newFolderAdd').disabled = false;
+    }
   }
 
   function choosePicked() {
     const current = pickStack[pickStack.length - 1];
     if (!current) return;
-    settings.vaultId = current.id;
-    settings.vaultPath = pickStack.map((f) => f.name).join('/');
-    store.set(userKey('vaultId'), settings.vaultId);
-    store.set(userKey('vaultPath'), settings.vaultPath);
+    const path = pickStack.map((f) => f.name).join('/');
+    const [idKey, pathKey] = pickFor === 'lists' ? ['listsId', 'listsPath'] : ['vaultId', 'vaultPath'];
+    settings[idKey] = current.id;
+    settings[pathKey] = path;
+    store.set(userKey(idKey), current.id);
+    store.set(userKey(pathKey), path);
     renderVaultPath();
     $('picker').close();
-    status('Map gekozen: ' + settings.vaultPath, 'ok');
+    if (pickFor === 'lists') Lijstjes.start();
+    else status('Map gekozen: ' + path, 'ok');
   }
 
   // ---------- instellingen ----------
@@ -481,15 +471,19 @@
     $('workEmail').value = settings.workEmail;
     $('tag').value = settings.tag;
     $('dateInSubject').checked = settings.dateInSubject;
-    showTab(tab || dest);
+    $('sound').checked = settings.sound;
+    showTab(tab || (document.body.dataset.view === 'lijstjes' ? 'prive' : dest));
     $('settings').showModal();
   }
 
   // ---------- start ----------
+  Lijstjes.init({ graph, getToken, silentToken, calendarToken, isNetworkError, settings, store, userKey, cleanTitle,
+    openPicker, openSettings, account: () => account });
   $('gateLogin').onclick = login;
+  $('navNote').onclick = () => setView('notitie');
+  $('navLists').onclick = () => setView('lijstjes');
   $('destPrive').onclick = () => setDest('prive');
   $('destWerk').onclick = () => setDest('werk');
-  $('mic').onclick = () => (listening ? stopListening() : startListening());
   $('send').onclick = send;
   $('openSettings').onclick = () => openSettings();
   $('closeSettings').onclick = () => $('settings').close();
@@ -512,15 +506,22 @@
   $('logoutAsk').onclick = () => askLogout(true);
   $('logoutNo').onclick = () => askLogout(false);
   $('logoutYes').onclick = logout;
-  $('browse').onclick = openPicker;
+  $('sound').addEventListener('change', () => {
+    settings.sound = $('sound').checked;
+    store.set(userKey('sound'), settings.sound ? '1' : '');
+  });
+  $('browse').onclick = () => openPicker('notes');
+  $('browseLists').onclick = () => openPicker('lists');
+  $('newFolder').onsubmit = createFolder;
   $('pickCancel').onclick = () => $('picker').close();
   $('pickChoose').onclick = choosePicked;
   $('text').addEventListener('input', saveDraft);
   $('title').addEventListener('input', saveDraft);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stopListening(); });
 
   $('text').value = store.get('draft', '');
   $('title').value = store.get('draftTitle', '');
-  setDest(new URLSearchParams(location.search).get('dest') || store.get('dest', 'prive'));
+  const params = new URLSearchParams(location.search);
+  setDest(params.get('dest') || store.get('dest', 'prive'));
+  setView(params.get('view') || (params.get('dest') ? 'notitie' : session.get('view') || (isMobile() ? 'notitie' : 'lijstjes')));
   initAuth();
 })();
