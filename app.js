@@ -36,6 +36,106 @@
     settings.sound = store.get(userKey('sound'), '1') === '1';  // ping bij afvinken
   }
 
+  // ---------- instellingen delen tussen apparaten ----------
+  // De instellingen horen bij je account, niet bij het toestel. Ze staan in een klein bestand in je eigen
+  // OneDrive; elk apparaat leest dat bij het openen. Wat je op dit toestel wijzigt, wint van het bestand.
+  const SHARED = { vaultId: '', vaultPath: '', listsId: '', listsPath: '', workEmail: '', tag: 'brain', dateInSubject: '', sound: '1' };
+  const SETTINGS_FOLDER = 'Snelle notitie';
+  const SETTINGS_PATH = '/me/drive/root:/' + encodeURIComponent(SETTINGS_FOLDER) + '/instellingen.json';
+  let settingsReady = false;   // is er na het openen al één keer gekeken?
+  let settingsSync = null;     // de ronde die nu loopt
+  let settingsTimer = null;
+  let settingsChecked = 0;
+
+  const dirtyKeys = () => store.get(userKey('settingsDirty'), '').split(',').filter(Boolean);
+  function saveSetting(key, value) {
+    store.set(userKey(key), value);
+    store.set(userKey('settingsDirty'), [...new Set([...dirtyKeys(), key])].join(','));
+    clearTimeout(settingsTimer);
+    settingsTimer = setTimeout(syncSettings, 1200);
+  }
+
+  function syncSettings() {
+    if (settingsSync) return settingsSync.then(() => (dirtyKeys().length ? syncSettings() : null));
+    settingsChecked = Date.now();
+    settingsSync = exchangeSettings()
+      .catch(() => { /* geen verbinding: de volgende keer opnieuw */ })
+      .then(() => { settingsSync = null; if (!settingsReady && account) { settingsReady = true; Lijstjes.show(); } });
+    return settingsSync;
+  }
+
+  async function exchangeSettings() {
+    const owner = account;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (!owner || account !== owner) return;
+      const token = await silentToken();
+      let item = null;
+      let remote = {};
+      try {
+        item = await graph('GET', SETTINGS_PATH, token);
+        const response = await fetch(item['@microsoft.graph.downloadUrl'], { cache: 'no-store' });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        const text = await response.text();
+        try { remote = JSON.parse(text).settings || {}; } catch { /* onleesbaar: opnieuw opbouwen */ }
+      } catch (e) {
+        if (e.status !== 404) throw e;
+      }
+      if (account !== owner) return;
+
+      const dirty = dirtyKeys();
+      const next = Object.assign({}, remote);
+      const incoming = {};
+      for (const key of Object.keys(SHARED)) {
+        const local = store.get(userKey(key), null);
+        if (dirty.includes(key)) next[key] = local || '';
+        else if (typeof remote[key] === 'string') { if (remote[key] !== local) incoming[key] = remote[key]; }
+        else if (local !== null && local !== SHARED[key]) next[key] = local;
+      }
+
+      if (JSON.stringify(next) !== JSON.stringify(remote)) {
+        const body = JSON.stringify({ uitleg: 'Instellingen van de app Snelle notitie, gedeeld tussen je apparaten.', settings: next }, null, 2);
+        try {
+          if (item) {
+            await graph('PUT', '/me/drive/items/' + encodeURIComponent(item.id) + '/content', token, body, 'text/plain', { 'If-Match': item.eTag });
+          } else {
+            await graph('POST', '/me/drive/root/children', token, JSON.stringify({ name: SETTINGS_FOLDER, folder: {},
+              '@microsoft.graph.conflictBehavior': 'fail' }), 'application/json').catch((e) => { if (e.status !== 409) throw e; });
+            await graph('PUT', SETTINGS_PATH + ':/content?@microsoft.graph.conflictBehavior=fail', token, body, 'text/plain');
+          }
+        } catch (e) {
+          if (e.status === 409 || e.status === 412) continue; // een ander apparaat was net eerder
+          throw e;
+        }
+        if (account !== owner) return;
+        // Wat tijdens het opslaan nog is gewijzigd, blijft staan voor de volgende ronde.
+        store.set(userKey('settingsDirty'), dirtyKeys()
+          .filter((key) => !dirty.includes(key) || (store.get(userKey(key), '') || '') !== next[key]).join(','));
+      } else {
+        store.set(userKey('settingsDirty'), dirtyKeys().filter((key) => !dirty.includes(key)).join(','));
+      }
+      applySettings(incoming);
+      return;
+    }
+  }
+
+  function applySettings(incoming) {
+    const before = settings.listsId;
+    for (const key of Object.keys(incoming)) {
+      if (dirtyKeys().includes(key)) continue;
+      // Wachten er nog wijzigingen in lijstjes, dan wisselen we pas later van map.
+      if (key.startsWith('lists') && Lijstjes.pending()) continue;
+      store.set(userKey(key), incoming[key]);
+    }
+    if (!Object.keys(incoming).length) return;
+    loadUserSettings();
+    if ($('settings').open) fillSettings();
+    if (settings.listsId !== before) Lijstjes.start();
+  }
+
+  function checkSettings() {
+    if (account && !document.hidden && Date.now() - settingsChecked > 15000) syncSettings();
+  }
+
   // ---------- status ----------
   // Succesmeldingen verdwijnen na 4 seconden; foutmeldingen blijven staan.
   let statusTimer = null;
@@ -89,6 +189,8 @@
   // Je blijft wel aangemeld bij Microsoft zelf in de browser.
   async function logout() {
     Lijstjes.stop();
+    clearTimeout(settingsTimer);
+    settingsReady = false;
     try { await msalApp.logoutRedirect({ account, onRedirectNavigate: () => false }); } catch { /* cache al leeg */ }
     account = null;
     msalApp.setActiveAccount(null);
@@ -138,6 +240,7 @@
     renderAuth();
     if (!account) return;
     Lijstjes.start();
+    syncSettings();
 
     // Was je op weg om een afspraak in je agenda te zetten? Dan maken we die nu af.
     const pendingEvent = store.get('pendingEvent', '');
@@ -301,6 +404,12 @@
     if (sending || !account) return;
     const text = $('text').value.trim();
     if (!text) { status('Er staat nog geen tekst.', 'err'); return; }
+    if (!settingsReady && !(dest === 'prive' ? settings.vaultId : settings.workEmail)) {
+      status('Instellingen ophalen…');
+      await syncSettings();
+      status('');
+      if (sending || !account) return;
+    }
     if (dest === 'prive' && !settings.vaultId) {
       status('Kies eerst de map waar je privé-notities heen moeten.');
       openPicker('notes');
@@ -439,8 +548,8 @@
     const [idKey, pathKey] = pickFor === 'lists' ? ['listsId', 'listsPath'] : ['vaultId', 'vaultPath'];
     settings[idKey] = current.id;
     settings[pathKey] = path;
-    store.set(userKey(idKey), current.id);
-    store.set(userKey(pathKey), path);
+    saveSetting(idKey, current.id);
+    saveSetting(pathKey, path);
     renderVaultPath();
     $('picker').close();
     if (pickFor === 'lists') Lijstjes.start();
@@ -466,19 +575,23 @@
     $('logoutConfirm').hidden = !asking;
   }
 
-  function openSettings(tab) {
+  function fillSettings() {
     renderVaultPath();
     $('workEmail').value = settings.workEmail;
     $('tag').value = settings.tag;
     $('dateInSubject').checked = settings.dateInSubject;
     $('sound').checked = settings.sound;
+  }
+
+  function openSettings(tab) {
+    fillSettings();
     showTab(tab || (document.body.dataset.view === 'lijstjes' ? 'prive' : dest));
     $('settings').showModal();
   }
 
   // ---------- start ----------
   Lijstjes.init({ graph, getToken, silentToken, calendarToken, isNetworkError, settings, store, userKey, cleanTitle,
-    openPicker, openSettings, account: () => account });
+    openPicker, openSettings, account: () => account, settingsReady: () => settingsReady });
   $('gateLogin').onclick = login;
   $('navNote').onclick = () => setView('notitie');
   $('navLists').onclick = () => setView('lijstjes');
@@ -492,23 +605,23 @@
   $('tabWerk').onclick = () => showTab('werk');
   $('workEmail').addEventListener('input', () => {
     settings.workEmail = $('workEmail').value.trim();
-    store.set(userKey('workEmail'), settings.workEmail);
+    saveSetting('workEmail', settings.workEmail);
   });
   $('tag').addEventListener('input', () => {
     settings.tag = cleanTag($('tag').value);
-    store.set(userKey('tag'), settings.tag);
+    saveSetting('tag', settings.tag);
   });
   $('tag').addEventListener('blur', () => { $('tag').value = settings.tag; });
   $('dateInSubject').addEventListener('change', () => {
     settings.dateInSubject = $('dateInSubject').checked;
-    store.set(userKey('dateInSubject'), settings.dateInSubject ? '1' : '');
+    saveSetting('dateInSubject', settings.dateInSubject ? '1' : '');
   });
   $('logoutAsk').onclick = () => askLogout(true);
   $('logoutNo').onclick = () => askLogout(false);
   $('logoutYes').onclick = logout;
   $('sound').addEventListener('change', () => {
     settings.sound = $('sound').checked;
-    store.set(userKey('sound'), settings.sound ? '1' : '');
+    saveSetting('sound', settings.sound ? '1' : '');
   });
   $('browse').onclick = () => openPicker('notes');
   $('browseLists').onclick = () => openPicker('lists');
@@ -520,6 +633,9 @@
 
   $('text').value = store.get('draft', '');
   $('title').value = store.get('draftTitle', '');
+  document.addEventListener('visibilitychange', checkSettings);
+  window.addEventListener('focus', checkSettings);
+
   const params = new URLSearchParams(location.search);
   setDest(params.get('dest') || store.get('dest', 'prive'));
   setView(params.get('view') || (params.get('dest') ? 'notitie' : session.get('view') || (isMobile() ? 'notitie' : 'lijstjes')));

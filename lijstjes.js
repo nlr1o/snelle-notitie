@@ -386,7 +386,7 @@
     $('listAdd').hidden = isArchive || !file;
     $('rows').hidden = isArchive;
     $('archiveView').hidden = !isArchive;
-    $('listCount').textContent = !folder() ? '' : !loaded ? (failure ? '' : 'Laden…')
+    $('listCount').textContent = !folder() ? (ctx.settingsReady() ? '' : 'Laden…') : !loaded ? (failure ? '' : 'Laden…')
       : isArchive ? '' : !file ? '' : open.length === 1 ? '1 taak open' : open.length + ' taken open';
 
     // Alleen opnieuw tekenen als er iets veranderd is, zodat een tik of focus niet verloren gaat.
@@ -406,7 +406,7 @@
       return button;
     }));
 
-    const empty = !folder() ? ['Waar staan je lijstjes?', 'Kies een aparte map in je Obsidian-vault, bijvoorbeeld Lijstjes. Elk lijstje wordt daar een eigen bestand.', 'Map kiezen']
+    const empty = !folder() ? ctx.settingsReady() && ['Waar staan je lijstjes?', 'Kies een aparte map in je Obsidian-vault, bijvoorbeeld Lijstjes. Elk lijstje wordt daar een eigen bestand.', 'Map kiezen']
       : !loaded || isArchive ? null
       : !file ? ['Maak je eerste lijstje', 'Boodschappen, werk, klussen: wat je maar wilt.', 'Lijst maken']
       : !open.length ? ['Helemaal leeg', 'Voeg hieronder een taak toe.', ''] : null;
