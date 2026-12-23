@@ -182,6 +182,8 @@
   .grip { width: 44px; min-height: 54px; display: grid; place-items: center; padding: 0; color: var(--muted); cursor: grab;
           touch-action: none; flex: none; margin-right: -10px; }
   .ghost { opacity: .35 !important; }
+  #rows { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #rows .sortable-chosen { background: var(--panel); }
   .drag { box-shadow: 0 8px 26px rgba(0, 0, 0, .35); border-radius: 12px; }
   #listEmpty { text-align: center; color: var(--muted); padding: 48px 12px; }
   #listEmpty strong { display: block; color: var(--text); font-size: 20px; margin-bottom: 4px; }
@@ -431,11 +433,11 @@
 
   <div id="toast" role="status" hidden><span id="toastText"></span><button id="toastUndo" hidden>Ongedaan maken</button></div>
 
-  <script src="config.js?v=25"></script>
+  <script src="config.js?v=26"></script>
   <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.39.0/lib/msal-browser.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" integrity="sha384-HZZ/fukV+9G8gwTNjN7zQDG0Sp7MsZy5DDN6VfY3Be7V9dvQpEpR2jF2HlyFUUjU" crossorigin="anonymous"></script>
-  <script src="lijst-md.js?v=25"></script>
-  <script src="lijstjes.js?v=25"></script>
-  <script src="app.js?v=25"></script>
+  <script src="lijst-md.js?v=26"></script>
+  <script src="lijstjes.js?v=26"></script>
+  <script src="app.js?v=26"></script>
 </body>
 </html>

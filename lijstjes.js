@@ -784,12 +784,26 @@
     document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close(); });
 
     if (window.Sortable) {
-      new window.Sortable($('rows'), {
-        handle: '.grip', animation: 150, forceFallback: true, fallbackTolerance: 3,
+      let lifted = false;  // een taak is opgepakt
+      let holding = false; // met de vinger op de taak zelf, niet op het sleepicoon
+      const sortable = new window.Sortable($('rows'), {
+        handle: '.grip', animation: 150, touchStartThreshold: 6, forceFallback: true, fallbackTolerance: 3,
         ghostClass: 'ghost', fallbackClass: 'drag', scroll: $('listScroll'),
+        onChoose() { lifted = true; if (holding && navigator.vibrate) navigator.vibrate(15); },
+        onUnchoose() { lifted = false; },
         onStart() { dragging = true; },
         onEnd(e) { dragging = false; rowsMoved = true; shift(e.oldIndex, e.newIndex); }
       });
+      // Met een vinger sleep je de hele taak, na even vasthouden; zo blijven tikken en scrollen gewoon
+      // werken. Het icoon sleept meteen. Met een muis sleep je alleen aan het icoon.
+      $('rows').addEventListener('pointerdown', (e) => {
+        const touch = e.pointerType !== 'mouse';
+        holding = touch && !e.target.closest('.grip');
+        sortable.option('handle', touch ? null : '.grip');
+        sortable.option('delay', holding ? 250 : 0);
+      }, true);
+      $('rows').addEventListener('touchmove', (e) => { if (lifted && e.cancelable) e.preventDefault(); }, { passive: false });
+      $('rows').addEventListener('contextmenu', (e) => { if (holding) e.preventDefault(); });
     }
 
     const visible = () => !document.hidden && !$('viewLists').hidden;
