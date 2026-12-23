@@ -380,9 +380,10 @@
 
     $('listTitle').textContent = isArchive ? ARCHIVE : file ? file.name : 'Lijstjes';
     $('listEdit').hidden = isArchive || !file;
-    $('listPick').disabled = !folder();
+    $('listPick').disabled = !folder() || isArchive; // uit het archief ga je terug met het archief-icoon
     $('listArchive').hidden = !folder();
     $('listArchive').setAttribute('aria-pressed', String(isArchive));
+    $('listArchive').title = isArchive ? 'Terug naar je lijstjes' : ARCHIVE;
     $('listAdd').hidden = isArchive || !file;
     $('rows').hidden = isArchive;
     $('archiveView').hidden = !isArchive;
@@ -399,7 +400,7 @@
 
     $('listMenu').replaceChildren(...all.map((f) => {
       const button = make('button');
-      if (!isArchive && f.id === cur) button.setAttribute('aria-current', 'true');
+      if (f.id === cur) button.setAttribute('aria-current', 'true');
       button.append(make('span', '', f.name), make('b', '', String(openTasks(docOf(f.id)).length)));
       button.onclick = () => openList(f.id);
       return button;
