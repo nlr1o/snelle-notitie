@@ -589,6 +589,25 @@
     $('settings').showModal();
   }
 
+  // ---------- nieuwe versie ----------
+  // Browsers bewaren de pagina een tijdje. Daarom kijkt de app zelf of er een nieuwere versie online
+  // staat en herlaadt dan, maar nooit terwijl je ergens mee bezig bent.
+  const VERSION = new URL(document.currentScript.src).searchParams.get('v');
+  let versionChecked = 0;
+  async function checkVersion() {
+    if (document.hidden || Date.now() - versionChecked < 60000) return;
+    versionChecked = Date.now();
+    try {
+      const response = await fetch(redirectUri, { cache: 'no-store' });
+      const found = response.ok && /app\.js\?v=(\w+)/.exec(await response.text());
+      if (!found || found[1] === VERSION || session.get('updatedTo') === found[1]) return;
+      if (sending || document.querySelector('dialog[open]') || $('newTask').value) { versionChecked = 0; return; }
+      session.set('updatedTo', found[1]); // hooguit één keer herladen per versie
+      saveDraft();
+      location.reload();
+    } catch { /* geen verbinding */ }
+  }
+
   // ---------- start ----------
   Lijstjes.init({ graph, getToken, silentToken, calendarToken, isNetworkError, settings, store, userKey, cleanTitle,
     openPicker, openSettings, account: () => account, settingsReady: () => settingsReady });
@@ -633,11 +652,12 @@
 
   $('text').value = store.get('draft', '');
   $('title').value = store.get('draftTitle', '');
-  document.addEventListener('visibilitychange', checkSettings);
-  window.addEventListener('focus', checkSettings);
+  for (const [target, event] of [[document, 'visibilitychange'], [window, 'focus']]) {
+    target.addEventListener(event, () => { checkVersion(); checkSettings(); });
+  }
 
   const params = new URLSearchParams(location.search);
   setDest(params.get('dest') || store.get('dest', 'prive'));
   setView(params.get('view') || (params.get('dest') ? 'notitie' : session.get('view') || (isMobile() ? 'notitie' : 'lijstjes')));
-  initAuth();
+  initAuth().finally(checkVersion);
 })();
