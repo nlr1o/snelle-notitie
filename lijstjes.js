@@ -731,10 +731,19 @@
     $('archMade').textContent = long(t.created);
     $('archDone').textContent = long(t.completed);
     $('archDelete').onclick = () => { $('archDialog').close(); removeTask('archive', r); };
+    // Bestaat de oude lijst niet meer, dan kies je zelf waar de taak heen gaat.
+    const all = lists();
+    const home = all.find((f) => f.name === t.list);
+    $('archTarget').hidden = !!home || !all.length;
+    const choices = all.map((f) => new Option(f.name, f.id));
+    if (choices.length > 1) choices.unshift(new Option('Kies een lijst…', ''));
+    $('archChoice').replaceChildren(...choices);
     $('archBack').onclick = () => {
+      if (!all.length) { $('archDialog').close(); return toast('Maak eerst een lijst.'); }
+      if (!home && !$('archChoice').reportValidity()) return;
+      const target = files.get(home ? home.id : $('archChoice').value);
       $('archDialog').close();
-      const target = lists().find((f) => f.name === t.list) || files.get(cur);
-      if (!target) return toast('Maak eerst een lijst.');
+      if (!target) return toast('Deze lijst bestaat niet meer.');
       change({ file: target.id, type: 'add', tasks: [Object.assign(plain(t), { done: false, completed: null, list: null })] },
         { file: 'archive', type: 'remove', ref: r });
       toast('Teruggezet in ' + target.name);
