@@ -460,9 +460,9 @@
   }
 
   // ---------- taken ----------
-  function addTasks(titles) {
-    if (!files.has(cur) || !titles.length) return;
-    change({ file: cur, type: 'add', tasks: titles.map((title) => plain({ title, created: today() })) });
+  function addTask(title) {
+    if (!files.has(cur)) return;
+    change({ file: cur, type: 'add', tasks: [plain({ title, created: today() })] });
     $('listScroll').scrollTop = $('listScroll').scrollHeight;
   }
 
@@ -743,21 +743,6 @@
     $('archDialog').showModal();
   }
 
-  // ---------- meerdere taken tegelijk ----------
-  function previewBulk() {
-    const titles = Md.split($('bulkText').value, $('bulkSplit').checked);
-    $('bulkPreview').replaceChildren(...titles.map((s) => make('li', '', s)));
-    $('bulkAdd').disabled = !titles.length;
-    $('bulkAdd').textContent = titles.length > 1 ? titles.length + ' taken toevoegen' : titles.length ? '1 taak toevoegen' : 'Toevoegen';
-    return titles;
-  }
-  function openBulk(text) {
-    $('bulkText').value = text || '';
-    previewBulk();
-    $('bulkDialog').showModal();
-    $('bulkText').focus();
-  }
-
   // ---------- koppelen aan de pagina ----------
   function wire() {
     $('listPick').onclick = () => menu($('listDrop').hidden);
@@ -773,17 +758,8 @@
       const title = $('newTask').value.replace(/\s+/g, ' ').trim();
       $('newTask').value = '';
       $('newTask').focus();
-      if (title) addTasks([title]);
+      if (title) addTask(title);
     };
-    $('newTask').onpaste = (e) => {
-      const text = e.clipboardData ? e.clipboardData.getData('text') : '';
-      if (/\n\s*\S/.test(text.trim())) { e.preventDefault(); openBulk(text); }
-    };
-    $('toBulk').onclick = () => { openBulk($('newTask').value); $('newTask').value = ''; };
-    $('bulkText').oninput = previewBulk;
-    $('bulkSplit').onchange = previewBulk;
-    $('bulkForm').onsubmit = (e) => { e.preventDefault(); const titles = previewBulk(); $('bulkDialog').close(); addTasks(titles); };
-
     $('taskForm').onsubmit = (e) => { e.preventDefault(); saveTask(); };
     $('taskDelete').onclick = () => { $('taskDialog').close(); removeTask(editing.file, editing.ref); };
     $('taskDate').oninput = renderPlan;

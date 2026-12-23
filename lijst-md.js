@@ -183,19 +183,7 @@
     return serialize(doc);
   }
 
-  // Tekst met meerdere taken splitsen: op regels, en desgewenst op komma's en "en".
-  function split(text, commas) {
-    const bullet = /^\s*(?:[-*•–]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?/;
-    let parts = text.split(/\n+/).filter((s) => s.trim());
-    if (commas && parts.length === 1) {
-      parts = parts[0].replace(bullet, '').split(/;\s*|,(?!\d)\s*|(?<=[^\d\s]{3})[.!?]\s+(?=\S)/).filter((s) => s.trim());
-      if (parts.length > 1) parts.push(...parts.pop().replace(/^\s*en\s+/i, '').split(/\s+en\s+/i));
-    }
-    return parts.map((s) => s.replace(bullet, '').replace(/[.,;]+\s*$/, '').replace(/\s+/g, ' ').trim())
-      .filter(Boolean).map((s) => s[0].toUpperCase() + s.slice(1, 500));
-  }
-
-  const api = { parse, serialize, tasks, ref, find, apply, content, newList, isPureList, split };
+  const api = { parse, serialize, tasks, ref, find, apply, content, newList, isPureList };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.LijstMd = api;
 })(typeof window !== 'undefined' ? window : globalThis);

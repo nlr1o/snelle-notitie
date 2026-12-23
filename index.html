@@ -219,7 +219,6 @@
   .kind label:has(:checked) { border-color: var(--accent); }
   .kind input { width: 20px; height: 20px; flex: none; padding: 0; accent-color: var(--accent); }
   .problem { color: var(--danger); font-size: 14px; min-height: 21px; margin-top: 8px; }
-  #bulkPreview { margin: 0; padding-left: 26px; max-height: 170px; overflow-y: auto; overflow-wrap: anywhere; }
   #archDialog dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 12px 0 0; }
   #archDialog dt { color: var(--muted); }
   #archDialog dd { margin: 0; overflow-wrap: anywhere; }
@@ -306,7 +305,6 @@
         <div id="listEmpty" hidden><strong id="emptyTitle"></strong><span id="emptyText"></span><br><button id="emptyAction"></button></div>
       </div>
       <form id="listAdd" hidden>
-        <button type="button" id="toBulk" aria-label="Meerdere taken tegelijk" title="Meerdere taken tegelijk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h9M18 11v8M14 15h8"/></svg></button>
         <input id="newTask" placeholder="Taak toevoegen" aria-label="Taak toevoegen" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" maxlength="500">
         <button class="primary" aria-label="Toevoegen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       </form>
@@ -431,21 +429,13 @@
     <div class="row"><button id="archDelete" class="bad">Verwijderen</button><button id="archBack" class="primary">Terugzetten</button></div>
   </dialog>
 
-  <dialog id="bulkDialog" aria-labelledby="bulkTitle"><form id="bulkForm">
-    <div class="dlg-head"><h2 id="bulkTitle">Meerdere taken</h2><button type="button" class="icon-btn" data-close aria-label="Sluiten">✕</button></div>
-    <textarea id="bulkText" rows="5" aria-label="Taken" placeholder="Bijvoorbeeld: melk, eieren en brood"></textarea>
-    <label class="check"><input type="checkbox" id="bulkSplit" checked><span>Splitsen bij komma’s en “en”</span></label>
-    <ol id="bulkPreview"></ol>
-    <div class="row"><button id="bulkAdd" class="primary" disabled>Toevoegen</button></div>
-  </form></dialog>
-
   <div id="toast" role="status" hidden><span id="toastText"></span><button id="toastUndo" hidden>Ongedaan maken</button></div>
 
-  <script src="config.js?v=21"></script>
+  <script src="config.js?v=22"></script>
   <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.39.0/lib/msal-browser.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" integrity="sha384-HZZ/fukV+9G8gwTNjN7zQDG0Sp7MsZy5DDN6VfY3Be7V9dvQpEpR2jF2HlyFUUjU" crossorigin="anonymous"></script>
-  <script src="lijst-md.js?v=21"></script>
-  <script src="lijstjes.js?v=21"></script>
-  <script src="app.js?v=21"></script>
+  <script src="lijst-md.js?v=22"></script>
+  <script src="lijstjes.js?v=22"></script>
+  <script src="app.js?v=22"></script>
 </body>
 </html>
