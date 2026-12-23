@@ -137,7 +137,7 @@
   }
 
   // ---------- status ----------
-  // Succesmeldingen verdwijnen na 4 seconden; foutmeldingen en meldingen als "Luistert…" blijven staan.
+  // Succesmeldingen verdwijnen na 4 seconden; foutmeldingen blijven staan.
   let statusTimer = null;
   function status(message, kind) {
     const el = $('status');
@@ -170,7 +170,7 @@
       if (name === view) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
     }
     session.set('view', view); // na een ronde langs Microsoft kom je op hetzelfde scherm terug
-    if (view === 'lijstjes') { stopListening(); Lijstjes.show(); }
+    if (view === 'lijstjes') Lijstjes.show();
   }
 
   // ---------- inloggen bij Microsoft ----------
@@ -188,7 +188,6 @@
   // Uitloggen uit de app, zodat je met een ander account kunt inloggen.
   // Je blijft wel aangemeld bij Microsoft zelf in de browser.
   async function logout() {
-    stopListening();
     Lijstjes.stop();
     clearTimeout(settingsTimer);
     settingsReady = false;
@@ -362,16 +361,24 @@
     const date = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
     // Onderwerp is optioneel: leeg gelaten, dan de eerste woorden van de notitie.
     const title = cleanTitle($('title').value, 80) || suggestTitle(text) || 'notitie';
-    const name = date + ' ' + pad(d.getHours()) + pad(d.getMinutes()) + ' ' + title;
+    const dated = date + ' ' + pad(d.getHours()) + pad(d.getMinutes()) + ' ' + title;
     const created = date + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
     const markdown = '---\ncreated: ' + created + '\nsource: snelle-notitie\ntags:\n  - inbox\n---\n\n' + text + '\n';
-    return { name, title, markdown };
+    return { dated, title, markdown };
+  }
+
+  // De bestandsnaam is alleen het onderwerp; datum en tijd staan in de notitie zelf (created).
+  // Een punt vooraan verbergt een bestand in Obsidian, en namen als "con" staat Windows niet toe.
+  function fileName(title) {
+    const name = title.replace(/^[.\s]+/, '') || 'notitie';
+    return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name) ? 'notitie ' + name : name;
   }
 
   async function sendPrive(text, token) {
     const note = buildNote(text);
-    const file = encodeURIComponent(note.name + '.md');
+    const file = encodeURIComponent(fileName(note.title) + '.md');
     try {
+      // "rename": bestaat de naam al, dan zet OneDrive er een nummer achter en blijft de oude notitie staan.
       await graph('PUT', '/me/drive/items/' + encodeURIComponent(settings.vaultId) + ':/' + file +
         ':/content?@microsoft.graph.conflictBehavior=rename', token, note.markdown, 'text/plain');
     } catch (e) {
@@ -389,7 +396,7 @@
     const note = buildNote(text);
     const mail = {
       message: {
-        subject: '[' + (settings.tag || 'brain') + '] ' + (settings.dateInSubject ? note.name : note.title),
+        subject: '[' + (settings.tag || 'brain') + '] ' + (settings.dateInSubject ? note.dated : note.title),
         body: { contentType: 'Text', content: text },
         toRecipients: [{ emailAddress: { address: settings.workEmail } }]
       },
@@ -403,18 +410,6 @@
   let sending = false;
   async function send() {
     if (sending || !account) return;
-    if (listening) {
-      // Verzenden tijdens het opnemen: eerst de opname stoppen en wachten tot de laatste woorden
-      // als tekst zijn binnengekomen, daarna pas versturen.
-      sending = true;
-      $('send').disabled = true;
-      const finished = finishListening();
-      status('Spraak afronden…');
-      await finished;
-      sending = false;
-      $('send').disabled = false;
-      status('');
-    }
     const text = $('text').value.trim();
     if (!text) { status('Er staat nog geen tekst.', 'err'); return; }
     if (!settingsReady && !(dest === 'prive' ? settings.vaultId : settings.workEmail)) {
@@ -458,94 +453,6 @@
   function saveDraft() {
     store.set('draft', $('text').value);
     store.set('draftTitle', $('title').value);
-  }
-
-  // ---------- spraak naar tekst ----------
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let recognition = null;
-  let listening = false;
-  let recognizing = false; // de herkenner draait op dit moment echt
-  let lastInterim = '';    // gesproken tekst die nog niet definitief is binnengekomen
-
-  function appendSpoken(fragment) {
-    fragment = fragment.trim();
-    if (!fragment) return;
-    const area = $('text');
-    const current = area.value;
-    if (!current.trim() || /[.!?]\s*$/.test(current)) fragment = fragment[0].toUpperCase() + fragment.slice(1);
-    area.value = current + (current && !/\s$/.test(current) ? ' ' : '') + fragment;
-    area.scrollTop = area.scrollHeight;
-    saveDraft();
-  }
-
-  function startRecognition() {
-    recognition = new SR();
-    recognition.lang = 'nl-NL';
-    recognition.continuous = false; // op Android betrouwbaarder; we starten zelf opnieuw na elke zin
-    recognition.interimResults = true;
-    recognition.onresult = (event) => {
-      let interim = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        if (result.isFinal) appendSpoken(result[0].transcript);
-        else interim += result[0].transcript;
-      }
-      $('interim').textContent = interim;
-      lastInterim = interim;
-    };
-    recognition.onerror = (event) => {
-      if (event.error === 'no-speech' || event.error === 'aborted') return;
-      listening = false;
-      const messages = {
-        'not-allowed': 'Geen toegang tot de microfoon. Sta die toe in de site-instellingen van Chrome.',
-        'service-not-allowed': 'Spraakherkenning is op dit toestel niet beschikbaar.',
-        'network': 'Spraakherkenning heeft een internetverbinding nodig.'
-      };
-      status(messages[event.error] || 'Spraakherkenning gestopt: ' + event.error, 'err');
-    };
-    recognition.onend = () => {
-      recognizing = false;
-      // Kwam het laatste stukje nooit definitief binnen, bewaar dan wat er al herkend was.
-      if (lastInterim) { appendSpoken(lastInterim); lastInterim = ''; }
-      $('interim').textContent = '';
-      if (listening) setTimeout(() => { if (listening) startRecognition(); }, 150);
-      else renderMic();
-    };
-    try { recognition.start(); recognizing = true; } catch { /* al gestart */ }
-  }
-
-  // Stopt de opname en wacht tot de herkenner klaar is, zodat alle gesproken tekst in het veld staat.
-  function finishListening() {
-    if (!listening) return Promise.resolve();
-    const current = recognition;
-    const wasRecognizing = recognizing;
-    return new Promise((resolve) => {
-      if (!wasRecognizing) { stopListening(); resolve(); return; }
-      const timer = setTimeout(resolve, 3000);
-      current.addEventListener('end', () => { clearTimeout(timer); resolve(); }, { once: true });
-      stopListening();
-    });
-  }
-
-  function renderMic() {
-    $('mic').setAttribute('aria-pressed', String(listening));
-    $('mic').textContent = listening ? '■' : '🎤';
-  }
-
-  function startListening() {
-    if (!SR) { status('Deze browser ondersteunt geen spraakherkenning. Gebruik Chrome.', 'err'); return; }
-    listening = true;
-    status('Luistert…');
-    renderMic();
-    startRecognition();
-  }
-
-  function stopListening() {
-    if (!listening) return;
-    listening = false;
-    try { recognition.stop(); } catch { /* al gestopt */ }
-    status('');
-    renderMic();
   }
 
   // ---------- mapkiezer (bladert door je OneDrive) ----------
@@ -702,7 +609,7 @@
       const response = await fetch(redirectUri, { cache: 'no-store' });
       const found = response.ok && /app\.js\?v=(\w+)/.exec(await response.text());
       if (!found || found[1] === VERSION || session.get('updatedTo') === found[1]) return;
-      if (sending || listening || document.querySelector('dialog[open]') || $('newTask').value) { versionChecked = 0; return; }
+      if (sending || document.querySelector('dialog[open]') || $('newTask').value) { versionChecked = 0; return; }
       session.set('updatedTo', found[1]); // hooguit één keer herladen per versie
       saveDraft();
       location.reload();
@@ -717,7 +624,6 @@
   $('navLists').onclick = () => setView('lijstjes');
   $('destPrive').onclick = () => setDest('prive');
   $('destWerk').onclick = () => setDest('werk');
-  $('mic').onclick = () => (listening ? stopListening() : startListening());
   $('send').onclick = send;
   $('openSettings').onclick = () => openSettings();
   $('closeSettings').onclick = () => $('settings').close();
@@ -754,7 +660,6 @@
 
   $('text').value = store.get('draft', '');
   $('title').value = store.get('draftTitle', '');
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stopListening(); });
   for (const [target, event] of [[document, 'visibilitychange'], [window, 'focus']]) {
     target.addEventListener(event, () => { checkVersion(); checkSettings(); });
   }
