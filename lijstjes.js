@@ -362,7 +362,7 @@
     const waiting = ops.length > 0;
     $('syncState').textContent = failure
       ? failure + (waiting ? '. Je wijzigingen blijven bewaard en worden later opgeslagen.' : '')
-      : flushing && waiting ? 'Opslaan…' : '';
+      : '';
     $('syncState').classList.toggle('err', !!failure);
   }
 
@@ -386,8 +386,7 @@
     $('listAdd').hidden = isArchive || !file;
     $('rows').hidden = isArchive;
     $('archiveView').hidden = !isArchive;
-    $('listCount').textContent = !folder() ? (ctx.settingsReady() ? '' : 'Laden…') : !loaded ? (failure ? '' : 'Laden…')
-      : isArchive ? '' : !file ? '' : open.length === 1 ? '1 taak open' : open.length + ' taken open';
+    $('listLoading').hidden = loaded || !!failure || (!folder() && ctx.settingsReady());
 
     // Alleen opnieuw tekenen als er iets veranderd is, zodat een tik of focus niet verloren gaat.
     const picture = isArchive || !doc ? '' : JSON.stringify([cur, doc.ordered, open.map((t) => [t.key, t.note, planText(t)])]);
