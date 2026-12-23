@@ -23,7 +23,7 @@
 
   // Map, werkadres en label horen bij het ingelogde account; elke gebruiker heeft zijn eigen instellingen.
   const settings = { vaultId: '', vaultPath: '', workEmail: '', tag: 'brain', dateInSubject: false,
-    listsId: '', listsPath: '', sound: true };
+    listsId: '', listsPath: '', listOrder: '', sound: true };
   const userKey = (key) => key + '.' + (account ? account.homeAccountId : 'anon');
   function loadUserSettings() {
     settings.vaultId = store.get(userKey('vaultId'), '');       // id van de gekozen OneDrive-map
@@ -33,13 +33,14 @@
     settings.dateInSubject = store.get(userKey('dateInSubject'), '') === '1';
     settings.listsId = store.get(userKey('listsId'), '');       // map met de lijstjes
     settings.listsPath = store.get(userKey('listsPath'), '');
+    settings.listOrder = store.get(userKey('listOrder'), '');   // ids van de lijstjes, in jouw volgorde
     settings.sound = store.get(userKey('sound'), '1') === '1';  // ping bij afvinken
   }
 
   // ---------- instellingen delen tussen apparaten ----------
   // De instellingen horen bij je account, niet bij het toestel. Ze staan in een klein bestand in je eigen
   // OneDrive; elk apparaat leest dat bij het openen. Wat je op dit toestel wijzigt, wint van het bestand.
-  const SHARED = { vaultId: '', vaultPath: '', listsId: '', listsPath: '', workEmail: '', tag: 'brain', dateInSubject: '', sound: '1' };
+  const SHARED = { vaultId: '', vaultPath: '', listsId: '', listsPath: '', listOrder: '', workEmail: '', tag: 'brain', dateInSubject: '', sound: '1' };
   const SETTINGS_FOLDER = 'Snelle notitie';
   const SETTINGS_PATH = '/me/drive/root:/' + encodeURIComponent(SETTINGS_FOLDER) + '/instellingen.json';
   let settingsReady = false;   // is er na het openen al één keer gekeken?
@@ -123,13 +124,14 @@
     for (const key of Object.keys(incoming)) {
       if (dirtyKeys().includes(key)) continue;
       // Wachten er nog wijzigingen in lijstjes, dan wisselen we pas later van map.
-      if (key.startsWith('lists') && Lijstjes.pending()) continue;
+      if (['listsId', 'listsPath'].includes(key) && Lijstjes.pending()) continue;
       store.set(userKey(key), incoming[key]);
     }
     if (!Object.keys(incoming).length) return;
     loadUserSettings();
     if ($('settings').open) fillSettings();
     if (settings.listsId !== before) Lijstjes.start();
+    else if ('listOrder' in incoming) Lijstjes.redraw();
   }
 
   function checkSettings() {
@@ -617,7 +619,7 @@
   }
 
   // ---------- start ----------
-  Lijstjes.init({ graph, getToken, silentToken, calendarToken, isNetworkError, settings, store, userKey, cleanTitle,
+  Lijstjes.init({ graph, getToken, silentToken, calendarToken, isNetworkError, settings, saveSetting, store, userKey, cleanTitle,
     openPicker, openSettings, account: () => account, settingsReady: () => settingsReady });
   $('gateLogin').onclick = login;
   $('navNote').onclick = () => setView('notitie');

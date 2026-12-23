@@ -61,6 +61,20 @@
     return Object.assign({}, t, { task: true, note: note.trim(), key: content(t), lines });
   }
 
+  // ---------- kenmerken bovenin het bestand (eigenschappen in Obsidian) ----------
+  function readFlag(doc, key) {
+    const re = new RegExp('^' + key + ':\\s*(\\S+)\\s*$', 'i');
+    const m = doc.front.map((l) => re.exec(l)).find(Boolean);
+    return m ? /^(true|ja)$/i.test(m[1]) : null;
+  }
+  function writeFlag(doc, key, on) {
+    const re = new RegExp('^' + key + ':', 'i');
+    let front = doc.front.filter((l) => !re.test(l));
+    if (on) front = front.length ? [...front.slice(0, -1), key + ': true', '---'] : ['---', key + ': true', '---'];
+    else if (front.length === 2) front = [];
+    doc.front = front;
+  }
+
   // ---------- heel bestand ----------
   function parse(text, inArchive) {
     text = (text || '').replace(/^\uFEFF/, '');
@@ -93,8 +107,9 @@
       }));
       i = end;
     }
-    const setting = doc.front.map((l) => /^genummerd:\s*(\S+)\s*$/i.exec(l)).find(Boolean);
-    doc.ordered = setting ? /^(true|ja)$/i.test(setting[1]) : /^\d/.test(firstMarker);
+    const ordered = readFlag(doc, 'genummerd');
+    doc.ordered = ordered === null ? /^\d/.test(firstMarker) : ordered;
+    doc.archived = readFlag(doc, 'gearchiveerd') === true;
     return doc;
   }
 
@@ -142,10 +157,7 @@
 
   function setOrdered(doc, ordered) {
     doc.ordered = ordered;
-    let front = doc.front.filter((l) => !/^genummerd:/i.test(l));
-    if (ordered) front = front.length ? [...front.slice(0, -1), 'genummerd: true', '---'] : ['---', 'genummerd: true', '---'];
-    else if (front.length === 2) front = [];
-    doc.front = front;
+    writeFlag(doc, 'genummerd', ordered);
   }
 
   // Voert één wijziging uit. Geeft false als de taak er niet (meer) is.
@@ -153,6 +165,7 @@
     if (op.type === 'add') { insert(doc, op.tasks.map(makeBlock), op.position); return true; }
     if (op.type === 'list') {
       if (op.ordered != null && op.ordered !== doc.ordered) setOrdered(doc, op.ordered);
+      if (op.archived != null) { doc.archived = op.archived; writeFlag(doc, 'gearchiveerd', op.archived); }
       if (op.rename) {
         const head = doc.blocks.find((b) => !b.task && b.line.trim());
         if (head && head.line.trim() === '# ' + op.rename.from) head.line = '# ' + op.rename.to;

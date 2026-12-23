@@ -25,6 +25,8 @@
   let dragging = false;
   let rowsMoved = false;   // slepen verandert de volgorde op het scherm al voordat wij tekenen
   let lastPicture = null;
+  let menuMoved = false;
+  let lastMenu = null;
   let shown = 100;
 
   // ---------- hulpjes ----------
@@ -33,7 +35,15 @@
   const today = () => dayOf(new Date());
   const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   const byName = (a, b) => a.name.localeCompare(b.name, 'nl', { sensitivity: 'base', numeric: true });
-  const lists = () => [...files.values()].sort(byName);
+  // Eigen volgorde eerst; lijsten die daar nog niet in staan, komen op alfabet achteraan.
+  function allLists() {
+    const order = ctx.settings.listOrder.split(',');
+    const place = (f) => { const i = order.indexOf(f.id); return i < 0 ? order.length : i; };
+    return [...files.values()].sort((a, b) => place(a) - place(b) || byName(a, b));
+  }
+  const lists = () => allLists().filter((f) => !docOf(f.id).archived);
+  const archivedLists = () => allLists().filter((f) => docOf(f.id).archived);
+  const countText = (n) => (n === 1 ? '1 open taak' : n + ' open taken');
   const folder = () => ctx.settings.listsId;
   const itemPath = (id) => '/me/drive/items/' + encodeURIComponent(id);
 
@@ -49,6 +59,8 @@
     return holder.content.firstChild;
   }
   const CHECK = '<path d="m5 12 5 5 9-10"/>';
+  const BOX = '<path d="M3 4h18v5H3zM5 9v11h14V9M10 13h4"/>';
+  const BIN = '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>';
   const GRIP = '<g fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></g>';
 
   // ---------- melding onderin ----------
@@ -372,8 +384,8 @@
     if (wait > 0) { clearTimeout(holdTimer); holdTimer = setTimeout(render, wait); renderState(); return; }
 
     const all = lists();
-    if (all.length && !files.has(cur)) cur = all[0].id;
-    const file = files.get(cur);
+    if (all.length && !all.some((f) => f.id === cur)) cur = all[0].id;
+    const file = all.find((f) => f.id === cur);
     const isArchive = mode === 'archive';
     const doc = file ? docOf(cur) : null;
     const open = doc ? openTasks(doc) : [];
@@ -398,16 +410,16 @@
     }
     if (isArchive) renderArchive();
 
-    $('listMenu').replaceChildren(...all.map((f) => {
-      const button = make('button');
-      if (f.id === cur) button.setAttribute('aria-current', 'true');
-      button.append(make('span', '', f.name), make('b', '', String(openTasks(docOf(f.id)).length)));
-      button.onclick = () => openList(f.id);
-      return button;
-    }));
+    const menuPicture = JSON.stringify([cur, all.map((f) => [f.id, f.name, openTasks(docOf(f.id)).length])]);
+    if (menuPicture !== lastMenu || menuMoved) {
+      $('listMenu').replaceChildren(...all.map(menuRow));
+      lastMenu = menuPicture;
+      menuMoved = false;
+    }
 
     const empty = !folder() ? ctx.settingsReady() && ['Waar staan je lijstjes?', 'Kies een aparte map in je Obsidian-vault, bijvoorbeeld Lijstjes. Elk lijstje wordt daar een eigen bestand.', 'Map kiezen']
       : !loaded || isArchive ? null
+      : !file && files.size ? ['Geen actieve lijstjes', 'Je lijstjes staan in het archief. Maak er daar een actief, of begin een nieuwe.', 'Lijst maken']
       : !file ? ['Maak je eerste lijstje', 'Boodschappen, werk, klussen: wat je maar wilt.', 'Lijst maken']
       : !open.length ? ['Helemaal leeg', 'Voeg hieronder een taak toe.', ''] : null;
     $('listEmpty').hidden = !empty;
@@ -420,6 +432,61 @@
     renderState();
   }
 
+  function actionButton(label, path, action) {
+    const button = make('button', 'act');
+    button.append(icon(path));
+    button.title = label.split(':')[0];
+    button.setAttribute('aria-label', label);
+    button.onclick = action;
+    return button;
+  }
+
+  // Eén lijst in het keuzemenu: openen, archiveren, verwijderen en verslepen.
+  function menuRow(f, i) {
+    const line = make('div', f.id === cur ? 'pickrow current' : 'pickrow');
+    const open = make('button', 'pick');
+    if (f.id === cur) open.setAttribute('aria-current', 'true');
+    open.append(make('span', '', f.name), make('b', '', String(openTasks(docOf(f.id)).length)));
+    open.onclick = () => openList(f.id);
+    const grip = make('button', 'grip');
+    grip.append(icon(GRIP));
+    grip.setAttribute('aria-label', 'Verplaats lijst ' + f.name + ', met slepen of pijltjestoetsen');
+    grip.onkeydown = (e) => {
+      const step = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+      if (step) { e.preventDefault(); shiftList(i, i + step); }
+    };
+    line.append(open,
+      actionButton('Archiveren: ' + f.name, BOX, () => archiveList(f.id)),
+      actionButton('Verwijderen: ' + f.name, BIN, () => askDelete(f.id)), grip);
+    return line;
+  }
+
+  // Verplaatst een lijst in het keuzemenu. Gearchiveerde lijsten houden hun plek in de volgorde, zodat
+  // ze daar ook weer terugkomen.
+  function shiftList(from, to) {
+    const active = lists().map((f) => f.id);
+    if (from === to || to < 0 || to >= active.length) return render();
+    active.splice(to, 0, ...active.splice(from, 1));
+    const moving = new Set(active);
+    ctx.settings.listOrder = allLists().map((f) => (moving.has(f.id) ? active.shift() : f.id)).join(',');
+    ctx.saveSetting('listOrder', ctx.settings.listOrder);
+    render();
+    const grip = $('listMenu').children[to] && $('listMenu').children[to].querySelector('.grip');
+    if (grip) grip.focus({ preventScroll: true });
+  }
+
+  function archiveList(id) {
+    const name = files.get(id).name;
+    change({ file: id, type: 'list', archived: true });
+    toast('Gearchiveerd: ' + name, () => change({ file: id, type: 'list', archived: false }));
+  }
+  function activateList(id) {
+    const name = files.get(id).name;
+    change({ file: id, type: 'list', archived: false });
+    openList(id);
+    toast('Weer actief: ' + name);
+  }
+
   const shortDate = (iso) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
     return m ? m[3] + '-' + m[2] + (Number(m[1]) === new Date().getFullYear() ? '' : '-' + m[1].slice(2)) : '?';
@@ -427,6 +494,20 @@
   function renderArchive() {
     const doc = docOf('archive');
     const q = $('archiveSearch').value.trim().toLowerCase();
+    const stored = archivedLists().filter((f) => !q || f.name.toLowerCase().includes(q));
+    $('archivedPart').hidden = !stored.length;
+    $('archivedLists').replaceChildren(...stored.map((f) => {
+      const line = make('div', 'pickrow');
+      const label = make('div', 'pick');
+      const text = make('span', '', f.name);
+      text.append(make('small', '', countText(openTasks(docOf(f.id)).length)));
+      label.append(text);
+      const back = make('button', 'back', 'Actief maken');
+      back.setAttribute('aria-label', 'Actief maken: ' + f.name);
+      back.onclick = () => activateList(f.id);
+      line.append(label, back, actionButton('Verwijderen: ' + f.name, BIN, () => askDelete(f.id)));
+      return line;
+    }));
     const all = Md.tasks(doc).filter((t) => t.done);
     const hits = all.filter((t) => !q || [t.title, t.note, t.list].some((v) => (v || '').toLowerCase().includes(q)))
       .sort((a, b) => (b.completed || '').localeCompare(a.completed || ''));
@@ -641,7 +722,6 @@
     $('kindOrdered').checked = ordered;
     $('kindPlain').checked = !ordered;
     $('listDelete').hidden = !file;
-    $('listSure').hidden = true;
     $('listError').textContent = '';
     menu(false);
     $('listDialog').showModal();
@@ -654,7 +734,7 @@
     const ordered = $('kindOrdered').checked;
     const problem = !name ? 'Geef de lijst een naam.'
       : name.toLowerCase() === ARCHIVE.toLowerCase() ? 'Deze naam gebruikt de app zelf voor afgevinkte taken.'
-      : lists().some((f) => f.id !== editList && f.name.toLowerCase() === name.toLowerCase()) ? 'Er is al een lijst met deze naam.' : '';
+      : allLists().some((f) => f.id !== editList && f.name.toLowerCase() === name.toLowerCase()) ? 'Er is al een lijst met deze naam. Kijk ook in het archief.' : '';
     $('listError').textContent = problem;
     if (problem) return;
     $('listSave').disabled = true;
@@ -698,25 +778,38 @@
     }
   }
 
+  let deleting = null;
+  function askDelete(id) {
+    const n = openTasks(docOf(id)).length;
+    deleting = id;
+    $('confirmTitle').textContent = '“' + files.get(id).name + '” verwijderen?';
+    $('confirmText').textContent = (n ? 'Weet je het zeker? ' + (n === 1 ? 'De open taak' : 'De ' + n + ' open taken') + ' in deze lijst ' + (n === 1 ? 'verdwijnt' : 'verdwijnen') + ' ook.' : 'Weet je het zeker? De lijst is leeg.') +
+      ' Afgevinkte taken blijven in het archief. Het bestand gaat naar de prullenbak van OneDrive.';
+    $('confirmError').textContent = '';
+    $('confirmDialog').showModal();
+    $('confirmNo').focus();
+  }
+
   async function deleteList() {
-    const id = editList;
+    const id = deleting;
+    if (!files.has(id)) { $('confirmDialog').close(); return render(); }
     const name = files.get(id).name;
-    $('listDeleteYes').disabled = true;
+    $('confirmYes').disabled = true;
     try {
       await locked(async () => {
         const token = await ctx.getToken(false);
-        await ctx.graph('DELETE', itemPath(id), token);
+        await ctx.graph('DELETE', itemPath(id), token).catch((e) => { if (e.status !== 404) throw e; }); // was al weg
         files.delete(id);
         drop(ops.filter((o) => o.file === id));
         saveCache();
       });
-      $('listDialog').close();
+      $('confirmDialog').close();
       toast('Lijst verwijderd: ' + name);
       render();
     } catch (err) {
-      $('listError').textContent = ctx.isNetworkError(err) ? 'Hiervoor heb je verbinding nodig.' : 'Niet gelukt: ' + (err.errorMessage || err.message);
+      $('confirmError').textContent = ctx.isNetworkError(err) ? 'Hiervoor heb je verbinding nodig.' : 'Niet gelukt: ' + (err.errorMessage || err.message);
     } finally {
-      $('listDeleteYes').disabled = false;
+      $('confirmYes').disabled = false;
     }
   }
 
@@ -732,9 +825,11 @@
     $('archMade').textContent = long(t.created);
     $('archDone').textContent = long(t.completed);
     $('archDelete').onclick = () => { $('archDialog').close(); removeTask('archive', r); };
-    // Bestaat de oude lijst niet meer, dan kies je zelf waar de taak heen gaat.
+    // Is de oude lijst er niet meer, dan kies je zelf waar de taak heen gaat.
     const all = lists();
     const home = all.find((f) => f.name === t.list);
+    $('archWhy').textContent = archivedLists().some((f) => f.name === t.list)
+      ? 'De lijst van deze taak is gearchiveerd. Terugzetten in:' : 'De oude lijst bestaat niet meer. Terugzetten in:';
     $('archTarget').hidden = !!home || !all.length;
     const choices = all.map((f) => new Option(f.name, f.id));
     if (choices.length > 1) choices.unshift(new Option('Kies een lijst…', ''));
@@ -752,6 +847,31 @@
     $('archDialog').showModal();
   }
 
+  // ---------- slepen ----------
+  // Met een vinger sleep je de hele regel, na even vasthouden; zo blijven tikken en scrollen gewoon
+  // werken. Het icoon sleept meteen. Met een muis sleep je alleen aan het icoon.
+  function makeSortable(el, scroll, moved) {
+    if (!window.Sortable) return;
+    let lifted = false;  // een regel is opgepakt
+    let holding = false; // met de vinger op de regel zelf, niet op het sleepicoon
+    const sortable = new window.Sortable(el, {
+      handle: '.grip', animation: 150, touchStartThreshold: 6, forceFallback: true, fallbackTolerance: 3,
+      ghostClass: 'ghost', fallbackClass: 'drag', scroll,
+      onChoose() { lifted = true; if (holding && navigator.vibrate) navigator.vibrate(15); },
+      onUnchoose() { lifted = false; },
+      onStart() { dragging = true; },
+      onEnd(e) { dragging = false; moved(e.oldIndex, e.newIndex); }
+    });
+    el.addEventListener('pointerdown', (e) => {
+      const touch = e.pointerType !== 'mouse';
+      holding = touch && !e.target.closest('.grip');
+      sortable.option('handle', touch ? null : '.grip');
+      sortable.option('delay', holding ? 250 : 0);
+    }, true);
+    el.addEventListener('touchmove', (e) => { if (lifted && e.cancelable) e.preventDefault(); }, { passive: false });
+    el.addEventListener('contextmenu', (e) => { if (holding) e.preventDefault(); });
+  }
+
   // ---------- koppelen aan de pagina ----------
   function wire() {
     $('listPick').onclick = () => menu($('listDrop').hidden);
@@ -759,8 +879,8 @@
     $('listEdit').onclick = () => openListDialog(cur);
     $('listArchive').onclick = () => { mode = mode === 'archive' ? 'list' : 'archive'; shown = 100; menu(false); render(); $('listScroll').scrollTop = 0; };
     $('emptyAction').onclick = () => (folder() ? openListDialog() : ctx.openPicker('lists'));
-    document.addEventListener('pointerdown', (e) => { if (!$('listDrop').hidden && !e.target.closest('#listDrop, #listPick')) menu(false); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('listDrop').hidden) { menu(false); $('listPick').focus(); } });
+    document.addEventListener('pointerdown', (e) => { if (!$('listDrop').hidden && !e.target.closest('#listDrop, #listPick, #confirmDialog, #toast')) menu(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('listDrop').hidden && !document.querySelector('dialog[open]')) { menu(false); $('listPick').focus(); } });
 
     $('listAdd').onsubmit = (e) => {
       e.preventDefault();
@@ -782,39 +902,15 @@
     };
 
     $('listForm').onsubmit = saveList;
-    $('listDelete').onclick = () => {
-      const n = openTasks(docOf(editList)).length;
-      $('listSureText').textContent = (n ? 'De lijst en ' + (n === 1 ? '1 open taak' : n + ' open taken') + ' verdwijnen.' : 'De lijst verdwijnt.') +
-        ' Afgevinkte taken blijven in het archief. Het bestand gaat naar de prullenbak van OneDrive.';
-      $('listSure').hidden = false;
-    };
-    $('listDeleteYes').onclick = deleteList;
+    $('listDelete').onclick = () => { $('listDialog').close(); askDelete(editList); };
+    $('confirmYes').onclick = deleteList;
+    $('confirmNo').onclick = () => $('confirmDialog').close();
     $('archiveSearch').oninput = () => { shown = 100; renderArchive(); };
     $('archiveMore').onclick = () => { shown += 100; renderArchive(); };
     document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close(); });
 
-    if (window.Sortable) {
-      let lifted = false;  // een taak is opgepakt
-      let holding = false; // met de vinger op de taak zelf, niet op het sleepicoon
-      const sortable = new window.Sortable($('rows'), {
-        handle: '.grip', animation: 150, touchStartThreshold: 6, forceFallback: true, fallbackTolerance: 3,
-        ghostClass: 'ghost', fallbackClass: 'drag', scroll: $('listScroll'),
-        onChoose() { lifted = true; if (holding && navigator.vibrate) navigator.vibrate(15); },
-        onUnchoose() { lifted = false; },
-        onStart() { dragging = true; },
-        onEnd(e) { dragging = false; rowsMoved = true; shift(e.oldIndex, e.newIndex); }
-      });
-      // Met een vinger sleep je de hele taak, na even vasthouden; zo blijven tikken en scrollen gewoon
-      // werken. Het icoon sleept meteen. Met een muis sleep je alleen aan het icoon.
-      $('rows').addEventListener('pointerdown', (e) => {
-        const touch = e.pointerType !== 'mouse';
-        holding = touch && !e.target.closest('.grip');
-        sortable.option('handle', touch ? null : '.grip');
-        sortable.option('delay', holding ? 250 : 0);
-      }, true);
-      $('rows').addEventListener('touchmove', (e) => { if (lifted && e.cancelable) e.preventDefault(); }, { passive: false });
-      $('rows').addEventListener('contextmenu', (e) => { if (holding) e.preventDefault(); });
-    }
+    makeSortable($('rows'), $('listScroll'), (from, to) => { rowsMoved = true; shift(from, to); });
+    makeSortable($('listMenu'), $('listDrop'), (from, to) => { menuMoved = true; shiftList(from, to); });
 
     const visible = () => !document.hidden && !$('viewLists').hidden;
     setInterval(() => { if (visible()) refresh(); }, POLL);
@@ -827,6 +923,7 @@
     init(context) { ctx = context; wire(); },
     // Na het inloggen, of nadat er een andere map is gekozen.
     start() { started = true; loadCache(); render(); flush(); refresh(); },
+    redraw: render,
     show() { if (started) { render(); refresh(); } },
     // Bij uitloggen blijft alleen iets achter als er nog wijzigingen naar OneDrive moeten.
     stop() { if (started && !ops.length) ctx.store.set(cacheKey(), ''); started = false; files = new Map(); archive = null; ops = []; },
