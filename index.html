@@ -71,11 +71,12 @@
              color: var(--text); font: inherit; font-size: 17px; padding: 14px; }
   textarea::placeholder { color: var(--muted); }
 
-  .actions { flex: none; display: flex; gap: 10px; }
-  #clear { flex: none; width: 64px; height: 64px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel);
-           color: var(--text); display: grid; place-items: center; }
+  .titlebar { flex: none; display: flex; gap: 8px; }
+  .titlebar input { flex: 1; min-width: 0; }
+  #clear { flex: none; width: 50px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel);
+           color: var(--muted); display: grid; place-items: center; }
   #clear:disabled { opacity: .4; }
-  #send { flex: 1; min-width: 0; height: 64px; border-radius: 16px; background: var(--accent); color: var(--accent-text);
+  #send { flex: none; height: 64px; border-radius: 16px; background: var(--accent); color: var(--accent-text);
           font-weight: 700; font-size: 17px; }
   #send:disabled { opacity: .5; }
 
@@ -302,8 +303,11 @@
       <button id="destWerk" aria-pressed="false">Werk</button>
     </div>
 
-    <input id="title" class="title" aria-label="Onderwerp" placeholder="Onderwerp (optioneel)"
-           autocomplete="off" autocapitalize="sentences" maxlength="80" enterkeyhint="done">
+    <div class="titlebar">
+      <input id="title" class="title" aria-label="Onderwerp" placeholder="Onderwerp (optioneel)"
+             autocomplete="off" autocapitalize="sentences" maxlength="80" enterkeyhint="done">
+      <button id="clear" aria-label="Velden leegmaken" title="Velden leegmaken" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>
+    </div>
 
     <div class="editor">
       <textarea id="text" placeholder="Typ of dicteer je notitie…" autocapitalize="sentences"></textarea>
@@ -311,10 +315,7 @@
 
     <div id="status" role="status"></div>
 
-    <div class="actions">
-      <button id="clear" aria-label="Velden leegmaken" title="Velden leegmaken" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>
-      <button id="send">Verzend naar Privé</button>
-    </div>
+    <button id="send">Verzend naar Privé</button>
     </section>
 
     <section id="viewLists" class="view" aria-label="Lijstjes" hidden>
@@ -486,11 +487,11 @@
 
   <div id="toast" role="status" hidden><span id="toastText"></span><button id="toastUndo" hidden>Ongedaan maken</button></div>
 
-  <script src="config.js?v=40"></script>
+  <script src="config.js?v=41"></script>
   <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.39.0/lib/msal-browser.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" integrity="sha384-HZZ/fukV+9G8gwTNjN7zQDG0Sp7MsZy5DDN6VfY3Be7V9dvQpEpR2jF2HlyFUUjU" crossorigin="anonymous"></script>
-  <script src="lijst-md.js?v=40"></script>
-  <script src="lijstjes.js?v=40"></script>
-  <script src="app.js?v=40"></script>
+  <script src="lijst-md.js?v=41"></script>
+  <script src="lijstjes.js?v=41"></script>
+  <script src="app.js?v=41"></script>
 </body>
 </html>
