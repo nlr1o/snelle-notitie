@@ -151,7 +151,7 @@
   const plain = (t) => ({
     title: t.title, note: t.note || '', created: t.created || null, planned: t.planned || null,
     time: t.time || null, done: !!t.done, completed: t.completed || null, list: t.list || null,
-    repeat: t.repeat || null, start: t.start || null
+    repeat: t.repeat || null, start: t.start || null, agenda: t.agenda || null
   });
 
   // Eén handeling kan uit meer stappen bestaan (eerst in het archief, dan uit de lijst). Elke stap wacht
@@ -684,8 +684,10 @@
     $('planBox').hidden = !planned;
     $('taskTime').disabled = !planned;
     $('durationRow').hidden = !$('taskTime').value;
-    $('planHint').textContent = 'Privé zet de afspraak direct in je agenda. Werk mailt een agendabestand naar je werkadres.' +
-      ($('taskTime').value ? '' : ' Zonder tijd wordt het een hele dag.');
+    const time = $('taskTime').value;
+    $('planLabel').textContent = 'Zet in agenda' + (planned && repeat ? ': ' + seriesText({ planned: $('taskDate').value, time, repeat }).toLowerCase() : '');
+    $('planHint').textContent = (repeat ? 'Privé zet de hele reeks in één keer in je agenda. Werk mailt één agendabestand voor de hele reeks.'
+      : 'Privé zet de afspraak direct in je agenda. Werk mailt een agendabestand naar je werkadres.') + (time ? '' : ' Zonder tijd wordt het een hele dag.');
   }
 
   // Bewaart de velden en geeft de taak terug, of null als dat niet kan.
@@ -710,15 +712,61 @@
   }
 
   // ---------- agenda ----------
-  function eventFrom(t) {
-    return { id: newId(), title: t.title, note: t.note, planned: t.planned, time: t.time, duration: Number($('taskDuration').value) || 30 };
+  // Bij de taak staat wat er al in welke agenda staat: het moment van een losse afspraak, of "reeks".
+  const SERIES = 'reeks';
+  const agendaOf = (t) => Object.fromEntries((t.agenda || '').split(' ').filter(Boolean).map((part) => part.split('=')));
+  const momentOf = (t) => t.planned + (t.time ? 'T' + t.time : '');
+
+  function seriesText(t) {
+    const when = t.repeat === 'day' ? 'Elke dag' : t.repeat === 'week' ? 'Elke ' + longDate(t.planned, { weekday: 'long' })
+      : 'Elke maand op de ' + (t.day || Number(t.planned.slice(8))) + 'e';
+    return when + (t.time ? ' om ' + t.time : '');
   }
+
+  function eventFrom(t, calendar) {
+    const ev = { id: newId(), title: t.title, note: t.note, planned: t.planned, time: t.time, duration: Number($('taskDuration').value) || 30,
+      calendar, repeat: t.repeat, file: $('taskList').value || editing.file, key: Md.content(t) };
+    if (t.repeat) {
+      // De reeks begint vandaag of later, en slaat een losse afspraak over die er al staat.
+      const single = agendaOf(t)[calendar];
+      let n = 0;
+      while (ev.planned < today() || momentOf(ev) === single) ev.planned = later(t.planned, t.repeat, ++n);
+      ev.day = Number(t.planned.slice(8));
+    }
+    return ev;
+  }
+
+  // Schrijft bij de taak dat hij nu in de agenda staat, zodat de app dat op al je apparaten weet.
+  function remember(ev) {
+    if (!files.has(ev.file)) return;
+    const doc = docOf(ev.file);
+    const open = Md.tasks(doc).filter((o) => !o.done);
+    const t = open.find((o) => Md.content(o) === ev.key) || open.find((o) => o.title === ev.title);
+    if (!t) return;
+    const known = agendaOf(t);
+    if (known[ev.calendar] === SERIES) return;
+    known[ev.calendar] = ev.repeat ? SERIES : momentOf(ev);
+    const agenda = Object.entries(known).map((pair) => pair.join('=')).join(' ');
+    // Heb je de taak intussen weer geopend, dan moet Opslaan hem nog kunnen terugvinden.
+    const isEditing = $('taskDialog').open && editing.file === ev.file && Md.find(doc, editing.ref) === t;
+    change({ file: ev.file, type: 'edit', ref: Md.ref(doc, t), set: { agenda } });
+    if (isEditing) editing.ref = { key: Md.content(Object.assign(plain(t), { agenda })), nth: 0 };
+  }
+
   function eventSpan(ev) {
     const [y, m, d] = ev.planned.split('-').map(Number);
     if (!ev.time) return { allDay: true, start: new Date(y, m - 1, d), end: new Date(y, m - 1, d + 1) };
     const [h, min] = ev.time.split(':').map(Number);
     const start = new Date(y, m - 1, d, h, min);
     return { allDay: false, start, end: new Date(start.getTime() + ev.duration * 60000) };
+  }
+
+  const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  function graphSeries(ev, start) {
+    const pattern = ev.repeat === 'day' ? { type: 'daily', interval: 1 }
+      : ev.repeat === 'week' ? { type: 'weekly', interval: 1, daysOfWeek: [WEEKDAYS[start.getDay()]], firstDayOfWeek: 'monday' }
+      : { type: 'absoluteMonthly', interval: 1, dayOfMonth: ev.day };
+    return { pattern, range: { type: 'noEnd', startDate: ev.planned } };
   }
 
   async function toPrivateCalendar(ev) {
@@ -733,9 +781,11 @@
         subject: ev.title,
         body: { contentType: 'text', content: ev.note || '' },
         start: local(span.start), end: local(span.end), isAllDay: span.allDay,
+        recurrence: ev.repeat ? graphSeries(ev, span.start) : undefined,
         transactionId: ev.id // dezelfde afspraak komt er nooit dubbel in
       }), 'application/json');
-      toast('In je privé-agenda gezet ✓');
+      toast(ev.repeat ? 'Reeks in je privé-agenda gezet ✓' : 'In je privé-agenda gezet ✓');
+      remember(ev);
     } catch (e) {
       toast(ctx.isNetworkError(e) ? 'Geen verbinding. De afspraak staat nog niet in je agenda.' : 'Afspraak maken is niet gelukt: ' + (e.errorMessage || e.message));
     }
@@ -757,11 +807,22 @@
       }
       return out;
     };
+    // Een reeks staat in plaatselijke tijd, anders verschuift hij een uur als de zomertijd ingaat. De regels
+    // hieronder gelden voor Nederland en de landen met dezelfde klok; elders blijft het UTC.
+    const offset = (month) => new Date(2026, month, 1).getTimezoneOffset();
+    const zone = ev.repeat && ev.time && offset(0) === -60 && offset(6) === -120 ? Intl.DateTimeFormat().resolvedOptions().timeZone : '';
+    const local = (d) => ';TZID=' + zone + ':' + date(d) + 'T' + pad(d.getHours()) + pad(d.getMinutes()) + '00';
+    const stamp = (d) => (span.allDay ? ';VALUE=DATE:' + date(d) : zone ? local(d) : ':' + utc(d));
+    const rule = !ev.repeat ? '' : 'RRULE:FREQ=' + (ev.repeat === 'day' ? 'DAILY' : ev.repeat === 'week'
+      ? 'WEEKLY;BYDAY=' + WEEKDAYS[span.start.getDay()].slice(0, 2).toUpperCase() : 'MONTHLY;BYMONTHDAY=' + ev.day);
+    const clock = (type, from, to, name, month) => ['BEGIN:' + type, 'DTSTART:1970' + month + '29T0' + (type === 'DAYLIGHT' ? 2 : 3) + '0000',
+      'RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=' + Number(month), 'TZOFFSETFROM:' + from, 'TZOFFSETTO:' + to, 'TZNAME:' + name, 'END:' + type];
+    const zoneRules = !zone ? [] : ['BEGIN:VTIMEZONE', 'TZID:' + zone, ...clock('DAYLIGHT', '+0100', '+0200', 'CEST', '03'),
+      ...clock('STANDARD', '+0200', '+0100', 'CET', '10').map((l) => l.replace('19701029', '19701025')), 'END:VTIMEZONE'];
     return [
-      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Snelle notitie//NL', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Snelle notitie//NL', 'METHOD:PUBLISH', ...zoneRules, 'BEGIN:VEVENT',
       'UID:' + ev.id, 'DTSTAMP:' + utc(new Date()),
-      span.allDay ? 'DTSTART;VALUE=DATE:' + date(span.start) : 'DTSTART:' + utc(span.start),
-      span.allDay ? 'DTEND;VALUE=DATE:' + date(span.end) : 'DTEND:' + utc(span.end),
+      'DTSTART' + stamp(span.start), 'DTEND' + stamp(span.end), rule,
       'SUMMARY:' + text(ev.title), ev.note ? 'DESCRIPTION:' + text(ev.note) : '',
       'END:VEVENT', 'END:VCALENDAR'
     ].filter(Boolean).map(fold).join('\r\n') + '\r\n';
@@ -773,18 +834,19 @@
       const token = await ctx.getToken(false);
       let binary = '';
       for (const b of new TextEncoder().encode(icsFile(ev))) binary += String.fromCharCode(b);
-      const when = planText(Object.assign({}, ev)).text;
+      const when = ev.repeat ? seriesText(ev) + ', vanaf ' + longDate(ev.planned) : planText(ev).text;
       await ctx.graph('POST', '/me/sendMail', token, JSON.stringify({
         message: {
           // Bewust zonder [label]: een Outlook-regel voor notities pakt deze mail dan niet op.
           subject: 'Agenda: ' + ev.title,
-          body: { contentType: 'Text', content: ev.title + '\n' + when + (ev.note ? '\n\n' + ev.note : '') + '\n\nOpen de bijlage om de afspraak in je agenda te zetten.' },
+          body: { contentType: 'Text', content: ev.title + '\n' + when + (ev.note ? '\n\n' + ev.note : '') + '\n\nOpen de bijlage om de ' + (ev.repeat ? 'hele reeks' : 'afspraak') + ' in je agenda te zetten.' },
           toRecipients: [{ emailAddress: { address: ctx.settings.workEmail } }],
           attachments: [{ '@odata.type': '#microsoft.graph.fileAttachment', name: 'afspraak.ics', contentType: 'text/calendar', contentBytes: btoa(binary) }]
         },
         saveToSentItems: false
       }), 'application/json');
-      toast('Agendabestand gemaild naar ' + ctx.settings.workEmail + ' ✓');
+      toast('Agendabestand ' + (ev.repeat ? 'voor de reeks ' : '') + 'gemaild naar ' + ctx.settings.workEmail + ' ✓');
+      remember(ev);
     } catch (e) {
       toast(ctx.isNetworkError(e) ? 'Geen verbinding. De mail is niet verstuurd.' : 'Mailen is niet gelukt: ' + (e.errorMessage || e.message));
     }
@@ -857,16 +919,25 @@
     }
   }
 
+  let onConfirm = null;
+  function askSure(title, text, button, danger, action) {
+    $('confirmTitle').textContent = title;
+    $('confirmText').textContent = text;
+    $('confirmYes').textContent = button;
+    $('confirmYes').className = danger ? 'danger' : 'primary';
+    $('confirmError').textContent = '';
+    onConfirm = action;
+    $('confirmDialog').showModal();
+    $('confirmNo').focus();
+  }
+
   let deleting = null;
   function askDelete(id) {
     const n = Md.tasks(docOf(id)).filter((t) => !t.done).length; // ook herhalende taken die nog terugkomen
     deleting = id;
-    $('confirmTitle').textContent = '“' + files.get(id).name + '” verwijderen?';
-    $('confirmText').textContent = (n ? 'Weet je het zeker? ' + (n === 1 ? 'De open taak' : 'De ' + n + ' open taken') + ' in deze lijst ' + (n === 1 ? 'verdwijnt' : 'verdwijnen') + ' ook.' : 'Weet je het zeker? De lijst is leeg.') +
-      ' Afgevinkte taken blijven in het archief. Het bestand gaat naar de prullenbak van OneDrive.';
-    $('confirmError').textContent = '';
-    $('confirmDialog').showModal();
-    $('confirmNo').focus();
+    askSure('“' + files.get(id).name + '” verwijderen?',
+      (n ? 'Weet je het zeker? ' + (n === 1 ? 'De open taak' : 'De ' + n + ' open taken') + ' in deze lijst ' + (n === 1 ? 'verdwijnt' : 'verdwijnen') + ' ook.' : 'Weet je het zeker? De lijst is leeg.') +
+      ' Afgevinkte taken blijven in het archief. Het bestand gaat naar de prullenbak van OneDrive.', 'Verwijderen', true, deleteList);
   }
 
   async function deleteList() {
@@ -989,17 +1060,24 @@
     $('taskDate').oninput = renderPlan;
     $('taskRepeat').onchange = renderPlan;
     $('taskTime').oninput = renderPlan;
-    $('planPrive').onclick = () => { const t = saveTask(); if (t) toPrivateCalendar(eventFrom(t)); };
-    $('planWerk').onclick = () => {
-      const t = saveTask();
-      if (!t) return;
-      if (!ctx.settings.workEmail) { toast('Vul eerst je werk-mailadres in.'); ctx.openSettings('werk'); $('workEmail').focus(); return; }
-      toWorkCalendar(eventFrom(t));
+    const planIn = (calendar, send) => {
+      const go = () => {
+        const t = saveTask();
+        if (!t) return;
+        if (calendar === 'werk' && !ctx.settings.workEmail) { toast('Vul eerst je werk-mailadres in.'); ctx.openSettings('werk'); $('workEmail').focus(); return; }
+        send(eventFrom(t, calendar));
+      };
+      const now = Md.find(docOf(editing.file), editing.ref);
+      if (!$('taskRepeat').value || !now || agendaOf(now)[calendar] !== SERIES) return go();
+      askSure('Nog een reeks toevoegen?', 'Deze taak is al als reeks gepland in je ' + (calendar === 'werk' ? 'werk' : 'privé-') + 'agenda. De bestaande reeks blijft staan.',
+        'Toevoegen', false, () => { $('confirmDialog').close(); go(); });
     };
+    $('planPrive').onclick = () => planIn('privé', toPrivateCalendar);
+    $('planWerk').onclick = () => planIn('werk', toWorkCalendar);
 
     $('listForm').onsubmit = saveList;
     $('listDelete').onclick = () => { $('listDialog').close(); askDelete(editList); };
-    $('confirmYes').onclick = deleteList;
+    $('confirmYes').onclick = () => onConfirm();
     $('confirmNo').onclick = () => $('confirmDialog').close();
     $('archiveSearch').oninput = () => { shown = 100; renderArchive(); };
     $('archiveMore').onclick = () => { shown += 100; renderArchive(); };

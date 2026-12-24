@@ -21,6 +21,9 @@
     const every = m && m[1].toLowerCase();
     return !every || (every !== 'day' && text.includes('📅')) ? null : every;
   }
+  // Wat al in een agenda staat, als opmerking die Obsidian in de leesweergave verbergt:
+  // %%agenda privé=reeks werk=2026-12-28T09:30%%
+  const AGENDA = /\s*%%agenda ([^%]*)%%/u;
   const START = new RegExp('\\s*🛫\\uFE0F?\\s*' + DATE, 'gu');
   const FIELDS = [
     ['created', new RegExp('\\s*➕\\uFE0F?\\s*' + DATE, 'gu')],
@@ -30,7 +33,8 @@
 
   // ---------- één taak ----------
   function parseContent(content, inArchive) {
-    const t = { title: content, created: null, planned: null, time: null, completed: null, list: null, repeat: repeatOf(content), start: null };
+    const t = { title: content, created: null, planned: null, time: null, completed: null, list: null, repeat: repeatOf(content), start: null, agenda: null };
+    t.title = t.title.replace(AGENDA, (_, where) => { t.agenda = where.trim() || null; return ' '; });
     if (t.repeat) t.title = t.title.replace(REPEAT, ' ');
     for (const [key, re] of t.repeat ? [...FIELDS, ['start', START]] : FIELDS) {
       t.title = t.title.replace(re, (_, date) => { if (!t[key]) t[key] = date; return ' '; });
@@ -53,6 +57,7 @@
       t.title,
       t.planned && t.time ? '(' + t.time + ')' : '',
       t.list ? '(' + t.list + ')' : '',
+      t.agenda ? '%%agenda ' + t.agenda + '%%' : '',
       // Met een datum houdt een week of maand het ritme van die datum aan, anders telt de dag van afvinken.
       t.repeat ? '🔁 every ' + t.repeat + (t.planned && t.repeat !== 'day' ? '' : ' when done') : '',
       t.created ? '➕ ' + t.created : '',
