@@ -1004,6 +1004,24 @@
     $('archiveSearch').oninput = () => { shown = 100; renderArchive(); };
     $('archiveMore').onclick = () => { shown += 100; renderArchive(); };
     document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close(); });
+    // Naast een venster klikken sluit het ook. Wat je in een taak of bestaande lijst hebt aangepast, blijft
+    // dan bewaard, zodat een misklik niets kost.
+    const leave = {
+      taskDialog: () => ($('taskTitle').value.trim() ? saveTask() : $('taskDialog').close()),
+      listDialog: () => (editList ? $('listForm').requestSubmit() : $('listDialog').close())
+    };
+    document.querySelectorAll('dialog').forEach((d) => {
+      const outside = (e) => {
+        const r = d.getBoundingClientRect();
+        return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+      };
+      let pressed = false; // ook begonnen naast het venster, dus geen tekst die je naar buiten toe selecteert
+      d.addEventListener('pointerdown', (e) => { pressed = outside(e); });
+      d.addEventListener('click', (e) => {
+        if (pressed && outside(e) && e.detail < 2) (leave[d.id] || (() => d.close()))(); // detail 2: dubbelklik op een taak
+        pressed = false;
+      });
+    });
 
     makeSortable($('rows'), $('listScroll'), (from, to) => { rowsMoved = true; shift(from, to); });
     makeSortable($('listMenu'), $('listDrop'), (from, to) => { menuMoved = true; shiftList(from, to); });
