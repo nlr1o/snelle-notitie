@@ -433,6 +433,7 @@
     }
     sending = true;
     $('send').disabled = true;
+    showClear();
     status('Bezig met verzenden…');
     try {
       const token = await getToken(true);
@@ -448,6 +449,7 @@
     } finally {
       sending = false;
       $('send').disabled = false;
+      showClear();
     }
   }
 
@@ -455,6 +457,24 @@
   function saveDraft() {
     store.set('draft', $('text').value);
     store.set('draftTitle', $('title').value);
+    showClear();
+  }
+  function showClear() { $('clear').disabled = sending || !($('text').value || $('title').value); }
+
+  function clearNote() {
+    const text = $('text').value;
+    const title = $('title').value;
+    if (document.activeElement === $('clear')) $('text').focus(); // de knop gaat zo uit
+    $('text').value = '';
+    $('title').value = '';
+    saveDraft();
+    status('');
+    Lijstjes.toast('Velden leeggemaakt', () => {
+      // Heb je intussen iets nieuws getypt, dan blijft dat eronder staan.
+      $('text').value = [text, $('text').value].filter(Boolean).join('\n');
+      $('title').value = $('title').value || title;
+      saveDraft();
+    });
   }
 
   // ---------- mapkiezer (bladert door je OneDrive) ----------
@@ -627,6 +647,8 @@
   $('destPrive').onclick = () => setDest('prive');
   $('destWerk').onclick = () => setDest('werk');
   $('send').onclick = send;
+  $('clear').onclick = clearNote;
+  $('clear').onmousedown = (e) => e.preventDefault(); // het toetsenbord blijft zoals het is
   $('openSettings').onclick = () => openSettings();
   $('closeSettings').onclick = () => $('settings').close();
   $('doneSettings').onclick = () => $('settings').close();
@@ -662,6 +684,7 @@
 
   $('text').value = store.get('draft', '');
   $('title').value = store.get('draftTitle', '');
+  showClear();
   for (const [target, event] of [[document, 'visibilitychange'], [window, 'focus']]) {
     target.addEventListener(event, () => { checkVersion(); checkSettings(); });
   }
