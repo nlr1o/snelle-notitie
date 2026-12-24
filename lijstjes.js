@@ -381,7 +381,11 @@
     const [h, min] = (t.time || '23:59').split(':').map(Number);
     const label = diff === 0 ? 'Vandaag' : diff === 1 ? 'Morgen' : diff === -1 ? 'Gisteren'
       : day.toLocaleDateString('nl-NL', Object.assign({ weekday: 'short', day: 'numeric', month: 'short' }, y !== now.getFullYear() && { year: 'numeric' }));
-    return { text: label + (t.time ? ' ' + t.time : ''), late: new Date(y, m - 1, d, h, min) < now };
+    // In de lijst zonder weekdag, en met jaartal alleen als dat nodig is, zodat de datum naast de taaknaam past.
+    const short = Math.abs(diff) < 2 ? label
+      : day.toLocaleDateString('nl-NL', Object.assign({ day: 'numeric', month: 'short' }, Math.abs(diff) > 300 && { year: 'numeric' }));
+    const time = t.time ? ' ' + t.time : '';
+    return { text: label + time, short: short + time, late: new Date(y, m - 1, d, h, min) < now };
   }
 
   function row(doc, t, number) {
@@ -395,15 +399,20 @@
     check.append(ring);
     check.onclick = () => finish(li, r);
     const body = make('button', 'taskbody');
-    body.append(make('span', 't', title));
-    if (t.note) body.append(make('span', 'd', t.note));
+    const line = make('span', 'line');
+    line.append(make('span', 't', title));
     const plan = planText(t);
-    if (plan) body.append(make('span', plan.late ? 'p late' : 'p', plan.text));
+    if (plan) line.append(make('span', plan.late ? 'p late' : 'p', plan.short));
     if (t.repeat) {
       const again = make('span', 'r');
-      again.append(icon(REPEAT), EVERY[t.repeat]);
-      body.append(again);
+      again.title = EVERY[t.repeat];
+      again.setAttribute('role', 'img');
+      again.setAttribute('aria-label', EVERY[t.repeat]);
+      again.append(icon(REPEAT), make('span', '', { day: 'dag', week: 'week', month: 'maand' }[t.repeat]));
+      line.append(again);
     }
+    body.append(line);
+    if (t.note) body.append(make('span', 'd', t.note));
     body.onclick = () => openTask(r);
     const grip = make('button', 'grip');
     grip.append(icon(GRIP));
