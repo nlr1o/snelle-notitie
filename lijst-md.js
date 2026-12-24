@@ -3,7 +3,7 @@
 //   - [ ] Tandarts bellen (09:30) ➕ 2026-12-23 ⏳ 2026-12-28
 //       Omschrijving, ingesprongen onder de taak
 //
-// ➕ gemaakt, ⏳ gepland, ✅ afgevinkt. Een dagelijkse taak heeft 🔁 every day when done; is hij afgevinkt,
+// ➕ gemaakt, ⏳ gepland, ✅ afgevinkt. Een herhalende taak heeft 🔁 every day/week/month; is hij afgevinkt,
 // dan staat er met 🛫 bij vanaf welke dag hij weer zichtbaar is. In het archief staat de lijst tussen haakjes achter de taak.
 // Alles wat geen taak is (koppen, losse tekst, andere symbolen) blijft staan zoals het in het bestand stond.
 (function (root) {
@@ -13,8 +13,14 @@
   const MARKER = /^( {0,3})(?:[-*+]|\d{1,9}[.)])(?=[ \t])/;
   const INDENTED = /^(?: {2,}| ?\t)/;
   const DATE = '(\\d{4}-\\d{2}-\\d{2})';
-  // Alleen "elke dag". Andere herhalingen uit Obsidian blijven als tekst staan, met hun datums erbij.
-  const DAILY = /\s*🔁\uFE0F?\s*every day(?: when done)?(?=\s*$|\s+[^\w\s])/iu;
+  // Elke dag, week of maand. Andere herhalingen uit Obsidian blijven als tekst staan, met hun datums erbij.
+  // Dat geldt ook voor een week of maand met een deadline (📅), want die datum kent de app niet.
+  const REPEAT = /\s*🔁\uFE0F?\s*every (day|week|month)(?: when done)?(?=\s*$|\s+[^\w\s])/iu;
+  function repeatOf(text) {
+    const m = REPEAT.exec(text);
+    const every = m && m[1].toLowerCase();
+    return !every || (every !== 'day' && text.includes('📅')) ? null : every;
+  }
   const START = new RegExp('\\s*🛫\\uFE0F?\\s*' + DATE, 'gu');
   const FIELDS = [
     ['created', new RegExp('\\s*➕\\uFE0F?\\s*' + DATE, 'gu')],
@@ -24,8 +30,8 @@
 
   // ---------- één taak ----------
   function parseContent(content, inArchive) {
-    const t = { title: content, created: null, planned: null, time: null, completed: null, list: null, repeat: DAILY.test(content), start: null };
-    if (t.repeat) t.title = t.title.replace(DAILY, ' ');
+    const t = { title: content, created: null, planned: null, time: null, completed: null, list: null, repeat: repeatOf(content), start: null };
+    if (t.repeat) t.title = t.title.replace(REPEAT, ' ');
     for (const [key, re] of t.repeat ? [...FIELDS, ['start', START]] : FIELDS) {
       t.title = t.title.replace(re, (_, date) => { if (!t[key]) t[key] = date; return ' '; });
     }
@@ -47,7 +53,8 @@
       t.title,
       t.planned && t.time ? '(' + t.time + ')' : '',
       t.list ? '(' + t.list + ')' : '',
-      t.repeat ? '🔁 every day when done' : '',
+      // Met een datum houdt een week of maand het ritme van die datum aan, anders telt de dag van afvinken.
+      t.repeat ? '🔁 every ' + t.repeat + (t.planned && t.repeat !== 'day' ? '' : ' when done') : '',
       t.created ? '➕ ' + t.created : '',
       t.repeat && t.start ? '🛫 ' + t.start : '',
       t.planned ? '⏳ ' + t.planned : '',
@@ -62,6 +69,7 @@
   }
 
   function makeBlock(t) {
+    if (t.repeat === true) t = Object.assign({}, t, { repeat: 'day' }); // wijziging uit een oudere versie van de app
     const note = (t.note || '').replace(/\r\n?/g, '\n').trimEnd();
     const lines = ['- [' + (t.done ? 'x' : ' ') + '] ' + content(t)];
     if (note.trim()) for (const l of note.split('\n')) lines.push(l.trim() ? '    ' + l.trimEnd() : '');

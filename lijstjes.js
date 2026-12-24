@@ -33,9 +33,11 @@
   const pad = (n) => String(n).padStart(2, '0');
   const dayOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   const today = () => dayOf(new Date());
-  function dayAfter(iso) {
+  // De dag die een aantal dagen, weken of maanden later valt. Bestaat de 31e niet, dan de laatste van de maand.
+  function later(iso, unit, n) {
     const [y, m, d] = iso.split('-').map(Number);
-    return dayOf(new Date(y, m - 1, d + 1));
+    if (unit !== 'month') return dayOf(new Date(y, m - 1, d + n * (unit === 'week' ? 7 : 1)));
+    return dayOf(new Date(y, m - 1 + n, Math.min(d, new Date(y, m + n, 0).getDate())));
   }
   const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   const byName = (a, b) => a.name.localeCompare(b.name, 'nl', { sensitivity: 'base', numeric: true });
@@ -128,16 +130,27 @@
     for (const op of ops) if (op.file === id) Md.apply(doc, op);
     return doc;
   }
-  // Een dagelijkse taak die al is afgevinkt, staat klaar voor de volgende dag en is tot 00:00 verborgen.
+  // Een herhalende taak die al is afgevinkt, staat klaar voor de volgende keer en is tot die dag om 00:00 verborgen.
   const isWaiting = (t) => !t.done && !!t.start && t.start > today();
   const openTasks = (doc) => Md.tasks(doc).filter((t) => !t.done && !isWaiting(t));
-  // Wat er verandert aan een dagelijkse taak die op deze dag is afgevinkt.
-  const nextTime = (t, day) => ({ start: dayAfter(day), planned: t.planned ? dayAfter(day) : null, time: t.time || null });
+  // Wat er verandert aan een herhalende taak die op deze dag is afgevinkt. Een week of maand met een datum
+  // houdt het ritme van die datum aan; gemiste keren slaat hij over.
+  function nextTime(t, day) {
+    let start = later(day, t.repeat, 1);
+    if (t.planned && t.repeat !== 'day') {
+      let n = 1;
+      do start = later(t.planned, t.repeat, n++); while (start <= day);
+    }
+    return { start, planned: t.planned ? start : null, time: t.time || null };
+  }
+  const EVERY = { day: 'Elke dag', week: 'Elke week', month: 'Elke maand' };
+  const longDate = (iso, options) => new Date(iso + 'T12:00').toLocaleDateString('nl-NL', options || { day: 'numeric', month: 'long' });
+  const whenBack = (iso) => (iso === later(today(), 'day', 1) ? 'morgen' : 'op ' + longDate(iso));
   const twinOf = (doc, t) => Md.tasks(doc).find((o) => !o.done && o.repeat && o.title === t.title);
   const plain = (t) => ({
     title: t.title, note: t.note || '', created: t.created || null, planned: t.planned || null,
     time: t.time || null, done: !!t.done, completed: t.completed || null, list: t.list || null,
-    repeat: !!t.repeat, start: t.start || null
+    repeat: t.repeat || null, start: t.start || null
   });
 
   // Eén handeling kan uit meer stappen bestaan (eerst in het archief, dan uit de lijst). Elke stap wacht
@@ -239,7 +252,7 @@
     // Zonder ✅ is de laatste wijziging van het bestand de beste schatting van de dag.
     const dayDone = (t) => t.completed || (changed ? dayOf(new Date(changed)) : today());
     const moved = done.map((t) => Object.assign(plain(t), { completed: dayDone(t), list: name, start: null }));
-    // Dagelijkse taken komen terug. De plugin Tasks zet zelf al een nieuwe neer; dan komt er geen tweede bij.
+    // Herhalende taken komen terug. De plugin Tasks zet zelf al een nieuwe neer; dan komt er geen tweede bij.
     const again = new Map();
     for (const t of done.filter((d) => d.repeat)) {
       if (!again.has(t.title) || dayDone(t) > dayDone(again.get(t.title))) again.set(t.title, t);
@@ -388,7 +401,7 @@
     if (plan) body.append(make('span', plan.late ? 'p late' : 'p', plan.text));
     if (t.repeat) {
       const again = make('span', 'r');
-      again.append(icon(REPEAT), 'Elke dag');
+      again.append(icon(REPEAT), EVERY[t.repeat]);
       body.append(again);
     }
     body.onclick = () => openTask(r);
@@ -455,7 +468,7 @@
       : !loaded || isArchive ? null
       : !file && files.size ? ['Geen actieve lijstjes', 'Je lijstjes staan in het archief. Maak er daar een actief, of begin een nieuwe.', 'Lijst maken']
       : !file ? ['Maak je eerste lijstje', 'Boodschappen, werk, klussen: wat je maar wilt.', 'Lijst maken']
-      : !open.length && Md.tasks(doc).some(isWaiting) ? ['Klaar voor vandaag', 'Je dagelijkse taken komen morgen terug.', '']
+      : !open.length && Md.tasks(doc).some(isWaiting) ? ['Klaar voor vandaag', 'Je herhalende taken komen vanzelf terug.', '']
       : !open.length ? ['Helemaal leeg', 'Voeg hieronder een taak toe.', ''] : null;
     $('listEmpty').hidden = !empty;
     if (empty) {
@@ -595,10 +608,10 @@
     const archived = Object.assign(plain(t), { done: true, completed: today(), list: files.get(id).name, start: null });
     const inArchive = { file: 'archive', type: 'remove', ref: { key: Md.content(archived), nth: 0 } };
     if (t.repeat) {
-      // De taak blijft op zijn plek in het bestand staan en is morgen om 00:00 weer zichtbaar.
+      // De taak blijft op zijn plek in het bestand staan en is de volgende keer om 00:00 weer zichtbaar.
       const set = nextTime(t, today());
       change({ file: 'archive', type: 'add', tasks: [archived], position: 0 }, { file: id, type: 'edit', ref: r, set });
-      toast('Afgerond, komt morgen terug: ' + t.title, () => {
+      toast('Afgerond, komt ' + whenBack(set.start) + ' terug: ' + t.title, () => {
         holdUntil = 0;
         change({ file: id, type: 'edit', ref: { key: Md.content(Object.assign(plain(t), set)), nth: 0 }, set: plain(t) }, inArchive);
       });
@@ -643,7 +656,7 @@
     $('taskDate').value = t.planned || '';
     $('taskTime').value = t.time || '';
     $('taskDuration').value = '30';
-    $('taskRepeat').checked = t.repeat;
+    $('taskRepeat').value = t.repeat || '';
     $('taskList').replaceChildren(...lists().map((f) => new Option(f.name, f.id, false, f.id === cur)));
     renderPlan();
     $('taskDialog').showModal();
@@ -651,6 +664,12 @@
   }
   function renderPlan() {
     const planned = !!$('taskDate').value;
+    const repeat = $('taskRepeat').value;
+    $('repeatHint').hidden = !repeat;
+    $('repeatHint').textContent = !repeat ? ''
+      : repeat === 'day' ? 'Na afvinken staat hij de volgende dag om 00:00 weer in je lijst.'
+      : !planned ? 'Na afvinken staat hij een ' + (repeat === 'week' ? 'week' : 'maand') + ' later weer in je lijst.'
+      : 'Na afvinken komt hij terug op de volgende ' + (repeat === 'week' ? longDate($('taskDate').value, { weekday: 'long' }) : Number($('taskDate').value.slice(8)) + 'e van de maand') + '.';
     $('planBox').hidden = !planned;
     $('taskTime').disabled = !planned;
     $('durationRow').hidden = !$('taskTime').value;
@@ -663,7 +682,7 @@
     const title = $('taskTitle').value.replace(/\s+/g, ' ').trim();
     if (!title) { $('taskTitle').reportValidity(); return null; }
     const planned = $('taskDate').value || null;
-    const repeat = $('taskRepeat').checked;
+    const repeat = $('taskRepeat').value || null;
     const set = { repeat, title, note: $('taskNote').value.trim(), planned, time: planned ? $('taskTime').value || null : null };
     const t = Md.find(docOf(editing.file), editing.ref);
     if (!t) { toast('Deze taak is intussen ergens anders gewijzigd.'); $('taskDialog').close(); render(); return null; }
@@ -829,7 +848,7 @@
 
   let deleting = null;
   function askDelete(id) {
-    const n = Md.tasks(docOf(id)).filter((t) => !t.done).length; // ook dagelijkse taken die morgen terugkomen
+    const n = Md.tasks(docOf(id)).filter((t) => !t.done).length; // ook herhalende taken die nog terugkomen
     deleting = id;
     $('confirmTitle').textContent = '“' + files.get(id).name + '” verwijderen?';
     $('confirmText').textContent = (n ? 'Weet je het zeker? ' + (n === 1 ? 'De open taak' : 'De ' + n + ' open taken') + ' in deze lijst ' + (n === 1 ? 'verdwijnt' : 'verdwijnen') + ' ook.' : 'Weet je het zeker? De lijst is leeg.') +
@@ -873,6 +892,11 @@
     $('archList').textContent = t.list || 'onbekend';
     $('archMade').textContent = long(t.created);
     $('archDone').textContent = long(t.completed);
+    // Hier zie je wanneer een herhalende taak terugkomt; in de lijst zelf is hij tot die tijd verborgen.
+    const source = t.repeat ? allLists().find((f) => f.name === t.list) : null;
+    const twin = source ? twinOf(docOf(source.id), t) : null;
+    $('archAgainRow').hidden = !twin;
+    if (twin) $('archAgain').textContent = EVERY[twin.repeat] + (isWaiting(twin) ? ', komt ' + whenBack(twin.start) + ' terug' : ', staat nu in je lijst');
     $('archDelete').onclick = () => { $('archDialog').close(); removeTask('archive', r); };
     // Is de oude lijst er niet meer, dan kies je zelf waar de taak heen gaat.
     const all = lists();
@@ -889,12 +913,12 @@
       const target = files.get(home ? home.id : $('archChoice').value);
       $('archDialog').close();
       if (!target) return toast('Deze lijst bestaat niet meer.');
-      // Een dagelijkse taak staat er al, of staat klaar voor morgen. Er komt er dus nooit een tweede bij.
+      // Een herhalende taak staat er al, of staat klaar voor de volgende keer. Er komt er dus nooit een tweede bij.
       const doc = docOf(target.id);
-      const twin = t.repeat ? twinOf(doc, t) : null;
-      if (twin && !isWaiting(twin)) return toast('Deze dagelijkse taak staat al in ' + target.name);
-      if (twin) {
-        change({ file: target.id, type: 'edit', ref: Md.ref(doc, twin), set: { start: null, planned: t.planned, time: t.time } }, { file: 'archive', type: 'remove', ref: r });
+      const same = t.repeat ? twinOf(doc, t) : null;
+      if (same && !isWaiting(same)) return toast('Deze herhalende taak staat al in ' + target.name);
+      if (same) {
+        change({ file: target.id, type: 'edit', ref: Md.ref(doc, same), set: { start: null, planned: t.planned, time: t.time } }, { file: 'archive', type: 'remove', ref: r });
         return toast('Teruggezet in ' + target.name);
       }
       change({ file: target.id, type: 'add', tasks: [Object.assign(plain(t), { done: false, completed: null, list: null })] },
@@ -949,6 +973,7 @@
     $('taskForm').onsubmit = (e) => { e.preventDefault(); saveTask(); };
     $('taskDelete').onclick = () => { $('taskDialog').close(); removeTask(editing.file, editing.ref); };
     $('taskDate').oninput = renderPlan;
+    $('taskRepeat').onchange = renderPlan;
     $('taskTime').oninput = renderPlan;
     $('planPrive').onclick = () => { const t = saveTask(); if (t) toPrivateCalendar(eventFrom(t)); };
     $('planWerk').onclick = () => {

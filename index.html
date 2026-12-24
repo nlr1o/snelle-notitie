@@ -196,7 +196,6 @@
        padding: 0 8px; font-size: 13px; font-weight: 600; }
   .r { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 13px; color: var(--muted); }
   .r svg { width: 14px; height: 14px; }
-  .check small { display: block; font-size: 13px; color: var(--muted); }
   .p.late { border-color: var(--danger); color: var(--danger); }
   .grip { width: 44px; min-height: 54px; display: grid; place-items: center; padding: 0; color: var(--muted); cursor: grab;
           touch-action: none; flex: none; margin-right: -10px; }
@@ -245,6 +244,7 @@
   #confirmDialog .row { margin-top: 6px; }
   #confirmDialog .row button { padding: 15px 12px; font-size: 16px; }
   #confirmYes { background: #c4252b; border-color: #c4252b; color: #fff; }
+  #archAgainRow { display: contents; }
   #archDialog dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 12px 0 0; }
   #archDialog dt { color: var(--muted); }
   #archDialog dd { margin: 0; overflow-wrap: anywhere; }
@@ -427,7 +427,9 @@
       <div><label for="taskDate">Datum</label><input id="taskDate" type="date"></div>
       <div><label for="taskTime">Tijd</label><input id="taskTime" type="time"></div>
     </div>
-    <label class="check"><input type="checkbox" id="taskRepeat"><span>Elke dag herhalen<small>Na afvinken staat hij om 00:00 weer in je lijst.</small></span></label>
+    <label for="taskRepeat">Herhalen</label>
+    <select id="taskRepeat"><option value="">Niet</option><option value="day">Elke dag</option><option value="week">Elke week</option><option value="month">Elke maand</option></select>
+    <div class="hint" id="repeatHint" hidden></div>
     <div class="box2" id="planBox" hidden>
       <div id="durationRow"><label for="taskDuration">Duur van de afspraak</label>
         <select id="taskDuration"><option value="15">15 minuten</option><option value="30">30 minuten</option><option value="60">1 uur</option><option value="90">1,5 uur</option><option value="120">2 uur</option><option value="240">4 uur</option></select></div>
@@ -456,7 +458,7 @@
   <dialog id="archDialog" aria-labelledby="archTitle">
     <div class="dlg-head"><h2 id="archTitle"></h2><button type="button" class="icon-btn" data-close aria-label="Sluiten">✕</button></div>
     <p id="archNote"></p>
-    <dl><dt>Lijst</dt><dd id="archList"></dd><dt>Gemaakt</dt><dd id="archMade"></dd><dt>Afgevinkt</dt><dd id="archDone"></dd></dl>
+    <dl><dt>Lijst</dt><dd id="archList"></dd><dt>Gemaakt</dt><dd id="archMade"></dd><dt>Afgevinkt</dt><dd id="archDone"></dd><div id="archAgainRow" hidden><dt>Herhaalt</dt><dd id="archAgain"></dd></div></dl>
     <div class="box2" id="archTarget" hidden>
       <label for="archChoice" id="archWhy"></label>
       <select id="archChoice" required></select>
@@ -473,11 +475,11 @@
 
   <div id="toast" role="status" hidden><span id="toastText"></span><button id="toastUndo" hidden>Ongedaan maken</button></div>
 
-  <script src="config.js?v=32"></script>
+  <script src="config.js?v=33"></script>
   <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.39.0/lib/msal-browser.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" integrity="sha384-HZZ/fukV+9G8gwTNjN7zQDG0Sp7MsZy5DDN6VfY3Be7V9dvQpEpR2jF2HlyFUUjU" crossorigin="anonymous"></script>
-  <script src="lijst-md.js?v=32"></script>
-  <script src="lijstjes.js?v=32"></script>
-  <script src="app.js?v=32"></script>
+  <script src="lijst-md.js?v=33"></script>
+  <script src="lijstjes.js?v=33"></script>
+  <script src="app.js?v=33"></script>
 </body>
 </html>
