@@ -673,6 +673,8 @@
   }
   function renderPlan() {
     const planned = !!$('taskDate').value;
+    const plan = planText({ planned: $('taskDate').value, time: $('taskTime').value });
+    $('dateLabel').classList.toggle('late', !!plan && plan.late);
     const repeat = $('taskRepeat').value;
     $('repeatHint').hidden = !repeat;
     $('repeatHint').textContent = !repeat ? ''
@@ -981,6 +983,9 @@
     };
     $('taskForm').onsubmit = (e) => { e.preventDefault(); saveTask(); };
     $('taskDelete').onclick = () => { $('taskDialog').close(); removeTask(editing.file, editing.ref); };
+    // Dezelfde icoontjes als in de lijst, zodat je ziet wat ze betekenen.
+    $('dateLabel').prepend(icon(CALENDAR));
+    $('repeatLabel').prepend(icon(REPEAT));
     $('taskDate').oninput = renderPlan;
     $('taskRepeat').onchange = renderPlan;
     $('taskTime').oninput = renderPlan;
