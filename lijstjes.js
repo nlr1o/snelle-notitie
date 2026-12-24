@@ -1004,12 +1004,7 @@
     $('archiveSearch').oninput = () => { shown = 100; renderArchive(); };
     $('archiveMore').onclick = () => { shown += 100; renderArchive(); };
     document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close(); });
-    // Naast een venster klikken sluit het ook. Wat je in een taak of bestaande lijst hebt aangepast, blijft
-    // dan bewaard, zodat een misklik niets kost.
-    const leave = {
-      taskDialog: () => ($('taskTitle').value.trim() ? saveTask() : $('taskDialog').close()),
-      listDialog: () => (editList ? $('listForm').requestSubmit() : $('listDialog').close())
-    };
+    // Naast een venster klikken doet hetzelfde als het kruisje: sluiten zonder op te slaan.
     document.querySelectorAll('dialog').forEach((d) => {
       const outside = (e) => {
         const r = d.getBoundingClientRect();
@@ -1018,7 +1013,7 @@
       let pressed = false; // ook begonnen naast het venster, dus geen tekst die je naar buiten toe selecteert
       d.addEventListener('pointerdown', (e) => { pressed = outside(e); });
       d.addEventListener('click', (e) => {
-        if (pressed && outside(e) && e.detail < 2) (leave[d.id] || (() => d.close()))(); // detail 2: dubbelklik op een taak
+        if (pressed && outside(e) && e.detail < 2) d.close(); // detail 2: dubbelklik op een taak
         pressed = false;
       });
     });
