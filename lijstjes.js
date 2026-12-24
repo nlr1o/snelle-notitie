@@ -33,6 +33,10 @@
   const pad = (n) => String(n).padStart(2, '0');
   const dayOf = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   const today = () => dayOf(new Date());
+  function dayAfter(iso) {
+    const [y, m, d] = iso.split('-').map(Number);
+    return dayOf(new Date(y, m - 1, d + 1));
+  }
   const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   const byName = (a, b) => a.name.localeCompare(b.name, 'nl', { sensitivity: 'base', numeric: true });
   // Eigen volgorde eerst; lijsten die daar nog niet in staan, komen op alfabet achteraan.
@@ -61,6 +65,7 @@
   const CHECK = '<path d="m5 12 5 5 9-10"/>';
   const BOX = '<path d="M3 4h18v5H3zM5 9v11h14V9M10 13h4"/>';
   const BIN = '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>';
+  const REPEAT = '<path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/>';
   const GRIP = '<g fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></g>';
 
   // ---------- melding onderin ----------
@@ -123,10 +128,16 @@
     for (const op of ops) if (op.file === id) Md.apply(doc, op);
     return doc;
   }
-  const openTasks = (doc) => Md.tasks(doc).filter((t) => !t.done);
+  // Een dagelijkse taak die al is afgevinkt, staat klaar voor de volgende dag en is tot 00:00 verborgen.
+  const isWaiting = (t) => !t.done && !!t.start && t.start > today();
+  const openTasks = (doc) => Md.tasks(doc).filter((t) => !t.done && !isWaiting(t));
+  // Wat er verandert aan een dagelijkse taak die op deze dag is afgevinkt.
+  const nextTime = (t, day) => ({ start: dayAfter(day), planned: t.planned ? dayAfter(day) : null, time: t.time || null });
+  const twinOf = (doc, t) => Md.tasks(doc).find((o) => !o.done && o.repeat && o.title === t.title);
   const plain = (t) => ({
     title: t.title, note: t.note || '', created: t.created || null, planned: t.planned || null,
-    time: t.time || null, done: !!t.done, completed: t.completed || null, list: t.list || null
+    time: t.time || null, done: !!t.done, completed: t.completed || null, list: t.list || null,
+    repeat: !!t.repeat, start: t.start || null
   });
 
   // Eén handeling kan uit meer stappen bestaan (eerst in het archief, dan uit de lijst). Elke stap wacht
@@ -181,7 +192,7 @@
     for (const item of items) {
       const isArchive = isArchiveItem(item);
       const known = isArchive ? archive : files.get(item.id);
-      const file = { id: item.id, name: baseName(item), etag: item.eTag, text: known ? known.text : '' };
+      const file = { id: item.id, name: baseName(item), etag: item.eTag, changed: item.lastModifiedDateTime, text: known ? known.text : '' };
       if (isArchive) nextArchive = file; else next.set(item.id, file);
       if (!known || known.id !== item.id || known.etag !== item.eTag) todo.push([file, item]);
     }
@@ -224,10 +235,28 @@
     const doc = docOf(cur);
     const done = Md.tasks(doc).filter((t) => t.done);
     if (!done.length || !Md.isPureList(doc)) return;
-    const name = files.get(cur).name;
-    const moved = done.map((t) => Object.assign(plain(t), { completed: t.completed || today(), list: name }));
+    const { name, changed } = files.get(cur);
+    // Zonder ✅ is de laatste wijziging van het bestand de beste schatting van de dag.
+    const dayDone = (t) => t.completed || (changed ? dayOf(new Date(changed)) : today());
+    const moved = done.map((t) => Object.assign(plain(t), { completed: dayDone(t), list: name, start: null }));
+    // Dagelijkse taken komen terug. De plugin Tasks zet zelf al een nieuwe neer; dan komt er geen tweede bij.
+    const again = new Map();
+    for (const t of done.filter((d) => d.repeat)) {
+      if (!again.has(t.title) || dayDone(t) > dayDone(again.get(t.title))) again.set(t.title, t);
+    }
+    let added = 0;
+    const next = [...again.values()].map((t) => {
+      const twin = twinOf(doc, t);
+      const set = nextTime(t, dayDone(t));
+      if (!twin) {
+        const all = Md.tasks(doc);
+        const position = all.slice(0, all.indexOf(t)).filter((o) => !o.done).length + added++; // op zijn oude plek
+        return { file: cur, type: 'add', tasks: [Object.assign(plain(t), set, { done: false, completed: null })], position };
+      }
+      return twin.start && twin.start >= set.start ? null : { file: cur, type: 'edit', ref: Md.ref(doc, twin), set };
+    }).filter(Boolean);
     change({ file: 'archive', type: 'add', tasks: moved, position: 0 },
-      ...done.map((t) => ({ file: cur, type: 'remove', ref: Md.ref(doc, t) })).reverse());
+      ...done.map((t) => ({ file: cur, type: 'remove', ref: Md.ref(doc, t) })).reverse(), ...next);
   }
 
   async function commit(id, batch) {
@@ -357,6 +386,11 @@
     if (t.note) body.append(make('span', 'd', t.note));
     const plan = planText(t);
     if (plan) body.append(make('span', plan.late ? 'p late' : 'p', plan.text));
+    if (t.repeat) {
+      const again = make('span', 'r');
+      again.append(icon(REPEAT), 'Elke dag');
+      body.append(again);
+    }
     body.onclick = () => openTask(r);
     const grip = make('button', 'grip');
     grip.append(icon(GRIP));
@@ -421,6 +455,7 @@
       : !loaded || isArchive ? null
       : !file && files.size ? ['Geen actieve lijstjes', 'Je lijstjes staan in het archief. Maak er daar een actief, of begin een nieuwe.', 'Lijst maken']
       : !file ? ['Maak je eerste lijstje', 'Boodschappen, werk, klussen: wat je maar wilt.', 'Lijst maken']
+      : !open.length && Md.tasks(doc).some(isWaiting) ? ['Klaar voor vandaag', 'Je dagelijkse taken komen morgen terug.', '']
       : !open.length ? ['Helemaal leeg', 'Voeg hieronder een taak toe.', ''] : null;
     $('listEmpty').hidden = !empty;
     if (empty) {
@@ -557,12 +592,23 @@
     li.classList.add('go');
     holdUntil = Date.now() + 480; // laat het vinkje even zien voordat de regel verdwijnt
     const position = Md.tasks(doc).indexOf(t);
-    const archived = Object.assign(plain(t), { done: true, completed: today(), list: files.get(id).name });
+    const archived = Object.assign(plain(t), { done: true, completed: today(), list: files.get(id).name, start: null });
+    const inArchive = { file: 'archive', type: 'remove', ref: { key: Md.content(archived), nth: 0 } };
+    if (t.repeat) {
+      // De taak blijft op zijn plek in het bestand staan en is morgen om 00:00 weer zichtbaar.
+      const set = nextTime(t, today());
+      change({ file: 'archive', type: 'add', tasks: [archived], position: 0 }, { file: id, type: 'edit', ref: r, set });
+      toast('Afgerond, komt morgen terug: ' + t.title, () => {
+        holdUntil = 0;
+        change({ file: id, type: 'edit', ref: { key: Md.content(Object.assign(plain(t), set)), nth: 0 }, set: plain(t) }, inArchive);
+      });
+      return;
+    }
     change({ file: 'archive', type: 'add', tasks: [archived], position: 0 }, { file: id, type: 'remove', ref: r });
     toast('Afgerond: ' + t.title, () => {
       holdUntil = 0;
       change({ file: id, type: 'add', tasks: [plain(t)], position },
-        { file: 'archive', type: 'remove', ref: { key: Md.content(archived), nth: 0 } });
+        inArchive);
     });
   }
 
@@ -597,6 +643,7 @@
     $('taskDate').value = t.planned || '';
     $('taskTime').value = t.time || '';
     $('taskDuration').value = '30';
+    $('taskRepeat').checked = t.repeat;
     $('taskList').replaceChildren(...lists().map((f) => new Option(f.name, f.id, false, f.id === cur)));
     renderPlan();
     $('taskDialog').showModal();
@@ -616,14 +663,16 @@
     const title = $('taskTitle').value.replace(/\s+/g, ' ').trim();
     if (!title) { $('taskTitle').reportValidity(); return null; }
     const planned = $('taskDate').value || null;
-    const set = { title, note: $('taskNote').value.trim(), planned, time: planned ? $('taskTime').value || null : null };
+    const repeat = $('taskRepeat').checked;
+    const set = { repeat, title, note: $('taskNote').value.trim(), planned, time: planned ? $('taskTime').value || null : null };
     const t = Md.find(docOf(editing.file), editing.ref);
     if (!t) { toast('Deze taak is intussen ergens anders gewijzigd.'); $('taskDialog').close(); render(); return null; }
     const to = $('taskList').value;
+    set.start = repeat ? t.start : null;
     const result = Object.assign(plain(t), set);
     if (to && to !== editing.file) {
       change({ file: to, type: 'add', tasks: [result] }, { file: editing.file, type: 'remove', ref: editing.ref });
-    } else if (['title', 'note', 'planned', 'time'].some((k) => (t[k] || null) !== (set[k] || null))) {
+    } else if (['title', 'note', 'planned', 'time', 'repeat'].some((k) => (t[k] || null) !== (set[k] || null))) {
       change({ file: editing.file, type: 'edit', ref: editing.ref, set });
     }
     $('taskDialog').close();
@@ -780,7 +829,7 @@
 
   let deleting = null;
   function askDelete(id) {
-    const n = openTasks(docOf(id)).length;
+    const n = Md.tasks(docOf(id)).filter((t) => !t.done).length; // ook dagelijkse taken die morgen terugkomen
     deleting = id;
     $('confirmTitle').textContent = '“' + files.get(id).name + '” verwijderen?';
     $('confirmText').textContent = (n ? 'Weet je het zeker? ' + (n === 1 ? 'De open taak' : 'De ' + n + ' open taken') + ' in deze lijst ' + (n === 1 ? 'verdwijnt' : 'verdwijnen') + ' ook.' : 'Weet je het zeker? De lijst is leeg.') +
@@ -840,6 +889,14 @@
       const target = files.get(home ? home.id : $('archChoice').value);
       $('archDialog').close();
       if (!target) return toast('Deze lijst bestaat niet meer.');
+      // Een dagelijkse taak staat er al, of staat klaar voor morgen. Er komt er dus nooit een tweede bij.
+      const doc = docOf(target.id);
+      const twin = t.repeat ? twinOf(doc, t) : null;
+      if (twin && !isWaiting(twin)) return toast('Deze dagelijkse taak staat al in ' + target.name);
+      if (twin) {
+        change({ file: target.id, type: 'edit', ref: Md.ref(doc, twin), set: { start: null, planned: t.planned, time: t.time } }, { file: 'archive', type: 'remove', ref: r });
+        return toast('Teruggezet in ' + target.name);
+      }
       change({ file: target.id, type: 'add', tasks: [Object.assign(plain(t), { done: false, completed: null, list: null })] },
         { file: 'archive', type: 'remove', ref: r });
       toast('Teruggezet in ' + target.name);

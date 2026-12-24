@@ -3,7 +3,8 @@
 //   - [ ] Tandarts bellen (09:30) ➕ 2026-12-23 ⏳ 2026-12-28
 //       Omschrijving, ingesprongen onder de taak
 //
-// ➕ gemaakt, ⏳ gepland, ✅ afgevinkt. In het archief staat de lijst tussen haakjes achter de taak.
+// ➕ gemaakt, ⏳ gepland, ✅ afgevinkt. Een dagelijkse taak heeft 🔁 every day when done; is hij afgevinkt,
+// dan staat er met 🛫 bij vanaf welke dag hij weer zichtbaar is. In het archief staat de lijst tussen haakjes achter de taak.
 // Alles wat geen taak is (koppen, losse tekst, andere symbolen) blijft staan zoals het in het bestand stond.
 (function (root) {
   'use strict';
@@ -12,6 +13,9 @@
   const MARKER = /^( {0,3})(?:[-*+]|\d{1,9}[.)])(?=[ \t])/;
   const INDENTED = /^(?: {2,}| ?\t)/;
   const DATE = '(\\d{4}-\\d{2}-\\d{2})';
+  // Alleen "elke dag". Andere herhalingen uit Obsidian blijven als tekst staan, met hun datums erbij.
+  const DAILY = /\s*🔁\uFE0F?\s*every day(?: when done)?(?=\s*$|\s+[^\w\s])/iu;
+  const START = new RegExp('\\s*🛫\\uFE0F?\\s*' + DATE, 'gu');
   const FIELDS = [
     ['created', new RegExp('\\s*➕\\uFE0F?\\s*' + DATE, 'gu')],
     ['planned', new RegExp('\\s*[⏳⌛]\\uFE0F?\\s*' + DATE, 'gu')],
@@ -20,8 +24,9 @@
 
   // ---------- één taak ----------
   function parseContent(content, inArchive) {
-    const t = { title: content, created: null, planned: null, time: null, completed: null, list: null };
-    for (const [key, re] of FIELDS) {
+    const t = { title: content, created: null, planned: null, time: null, completed: null, list: null, repeat: DAILY.test(content), start: null };
+    if (t.repeat) t.title = t.title.replace(DAILY, ' ');
+    for (const [key, re] of t.repeat ? [...FIELDS, ['start', START]] : FIELDS) {
       t.title = t.title.replace(re, (_, date) => { if (!t[key]) t[key] = date; return ' '; });
     }
     t.title = t.title.replace(/\s+/g, ' ').trim();
@@ -42,7 +47,9 @@
       t.title,
       t.planned && t.time ? '(' + t.time + ')' : '',
       t.list ? '(' + t.list + ')' : '',
+      t.repeat ? '🔁 every day when done' : '',
       t.created ? '➕ ' + t.created : '',
+      t.repeat && t.start ? '🛫 ' + t.start : '',
       t.planned ? '⏳ ' + t.planned : '',
       t.completed ? '✅ ' + t.completed : ''
     ].filter(Boolean).join(' ');
