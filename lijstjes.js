@@ -67,6 +67,7 @@
   const CHECK = '<path d="m5 12 5 5 9-10"/>';
   const BOX = '<path d="M3 4h18v5H3zM5 9v11h14V9M10 13h4"/>';
   const BIN = '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>';
+  const CALENDAR = '<path d="M4 5h16v15H4zM4 10h16M8 3v4M16 3v4"/>';
   const REPEAT = '<path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/>';
   const GRIP = '<g fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></g>';
 
@@ -381,11 +382,17 @@
     const [h, min] = (t.time || '23:59').split(':').map(Number);
     const label = diff === 0 ? 'Vandaag' : diff === 1 ? 'Morgen' : diff === -1 ? 'Gisteren'
       : day.toLocaleDateString('nl-NL', Object.assign({ weekday: 'short', day: 'numeric', month: 'short' }, y !== now.getFullYear() && { year: 'numeric' }));
-    // In de lijst zonder weekdag, en met jaartal alleen als dat nodig is, zodat de datum naast de taaknaam past.
-    const short = Math.abs(diff) < 2 ? label
-      : day.toLocaleDateString('nl-NL', Object.assign({ day: 'numeric', month: 'short' }, Math.abs(diff) > 300 && { year: 'numeric' }));
-    const time = t.time ? ' ' + t.time : '';
-    return { text: label + time, short: short + time, late: new Date(y, m - 1, d, h, min) < now };
+    return { text: label + (t.time ? ' ' + t.time : ''), late: new Date(y, m - 1, d, h, min) < now };
+  }
+
+  // Een icoontje achter de taaknaam. De uitleg is er voor schermlezers en als je de muis erboven houdt.
+  function sign(path, label, className) {
+    const el = make('span', className);
+    el.title = label;
+    el.setAttribute('role', 'img');
+    el.setAttribute('aria-label', label);
+    el.append(icon(path));
+    return el;
   }
 
   function row(doc, t, number) {
@@ -402,15 +409,8 @@
     const line = make('span', 'line');
     line.append(make('span', 't', title));
     const plan = planText(t);
-    if (plan) line.append(make('span', plan.late ? 'p late' : 'p', plan.short));
-    if (t.repeat) {
-      const again = make('span', 'r');
-      again.title = EVERY[t.repeat];
-      again.setAttribute('role', 'img');
-      again.setAttribute('aria-label', EVERY[t.repeat]);
-      again.append(icon(REPEAT), make('span', '', { day: 'dag', week: 'week', month: 'maand' }[t.repeat]));
-      line.append(again);
-    }
+    if (plan) line.append(sign(CALENDAR, (plan.late ? 'Verlopen: ' : 'Gepland: ') + plan.text, plan.late ? 'sign late' : 'sign'));
+    if (t.repeat) line.append(sign(REPEAT, EVERY[t.repeat], 'sign'));
     body.append(line);
     if (t.note) body.append(make('span', 'd', t.note));
     body.onclick = () => openTask(r);

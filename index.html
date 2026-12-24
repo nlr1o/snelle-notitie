@@ -193,12 +193,9 @@
   .t { flex: 1; min-width: 0; font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
   .d { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted);
        font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
-  .p { flex: none; margin-top: 2px; border: 1px solid var(--accent); color: var(--accent); border-radius: 7px;
-       padding: 0 6px; font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap; }
-  .r { flex: none; display: flex; align-items: center; gap: 4px; height: 24px; font-size: 13px; color: var(--muted); }
-  .r svg { width: 14px; height: 14px; }
-  @media (max-width: 480px) { .p + .r span { display: none; } } /* naast een datum alleen het icoon */
-  .p.late { border-color: var(--danger); color: var(--danger); }
+  .sign { flex: none; display: grid; place-items: center; height: 24px; color: var(--muted); }
+  .sign svg { width: 17px; height: 17px; }
+  .sign.late { color: var(--danger); }
   .grip { width: 44px; min-height: 54px; display: grid; place-items: center; padding: 0; color: var(--muted); cursor: grab;
           touch-action: none; flex: none; margin-right: -10px; }
   .ghost { opacity: .35 !important; }
@@ -477,11 +474,11 @@
 
   <div id="toast" role="status" hidden><span id="toastText"></span><button id="toastUndo" hidden>Ongedaan maken</button></div>
 
-  <script src="config.js?v=34"></script>
+  <script src="config.js?v=35"></script>
   <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.39.0/lib/msal-browser.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" integrity="sha384-HZZ/fukV+9G8gwTNjN7zQDG0Sp7MsZy5DDN6VfY3Be7V9dvQpEpR2jF2HlyFUUjU" crossorigin="anonymous"></script>
-  <script src="lijst-md.js?v=34"></script>
-  <script src="lijstjes.js?v=34"></script>
-  <script src="app.js?v=34"></script>
+  <script src="lijst-md.js?v=35"></script>
+  <script src="lijstjes.js?v=35"></script>
+  <script src="app.js?v=35"></script>
 </body>
 </html>
